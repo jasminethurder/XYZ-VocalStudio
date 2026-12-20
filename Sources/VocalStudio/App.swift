@@ -32,9 +32,19 @@ final class VocalStudioAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
         keyMonitor = GlobalKeyShortcuts.install(state: state)
+        let state = state
+        // 正在分离/导出时不自动退出去装更新；装完重新打开时接着打开当前的工程
+        Updater.shared.quitBlocker = { Updater.busyReason(state.busy) }
+        Updater.shared.documentToReopen = { state.hasProject ? state.projectURL : nil }
+        Updater.shared.start()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// 有下载好的更新时，退出前换成新版本（换不成功就不退出，更新窗口里说明原因）
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Updater.shared.performPendingInstall() ? .terminateNow : .terminateCancel
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         state.prepareForQuit()
@@ -57,6 +67,9 @@ struct VocalStudioCommands: Commands {
     let state: AppState
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("检查更新…") { Task { await Updater.shared.check(userInitiated: true) } }
+        }
         CommandGroup(replacing: .newItem) {
             Group {
                 Button("打开录音或工程…") { state.showOpenPanel() }

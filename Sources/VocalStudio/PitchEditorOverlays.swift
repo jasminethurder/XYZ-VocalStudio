@@ -56,7 +56,7 @@ extension PitchEditorHoverLayer {
         HStack(spacing: 4) {
             Text(b.original).foregroundStyle(.secondary)
             Image(systemName: "arrow.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
-            Text(b.corrected).foregroundStyle(Color.vocalAccent)
+            Text(b.corrected).foregroundStyle(Color.pitchCorrected)
         }
         .font(.system(size: 10.5, weight: .medium).monospacedDigit())
         .lineLimit(1)

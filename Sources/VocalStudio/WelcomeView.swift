@@ -44,7 +44,7 @@ struct WelcomeView: View {
         HStack(spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 14)
-                    .fill(LinearGradient(colors: [Color.vocalAccent, Color(red: 0.93, green: 0.33, blue: 0.45)],
+                    .fill(LinearGradient(colors: [Color.vocalAccent, Color.vocalAccentDeep],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                 Image(systemName: "waveform.and.mic")
                     .font(.system(size: 26, weight: .semibold))
@@ -58,6 +58,18 @@ struct WelcomeView: View {
                 Text("给自己的翻唱修音、调音色、加混响，让歌声更好听")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            if let v = Updater.shared.pendingVersion {
+                UpdateAvailableBadge(version: v)
+            } else {
+                Button { Task { await Updater.shared.check(userInitiated: true) } } label: {
+                    Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 11.5))
+                }
+                .buttonStyle(SoftButtonStyle(height: 24, horizontalPadding: 10))
+                .foregroundStyle(.secondary)
+                .help("检查有没有新版本（当前 \(Updater.currentVersion)）")
             }
         }
         .frame(width: 952, alignment: .leading)

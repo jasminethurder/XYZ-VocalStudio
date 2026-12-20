@@ -6,6 +6,35 @@
 	<string>zh_CN</string>
 	<key>CFBundleDisplayName</key>
 	<string>XYZ VocalStudio</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>VocalStudio 工程</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>app.xyz.vocalstudio.project</string>
+			</array>
+			<key>LSTypeIsPackage</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>音频文件</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.audio</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>VocalStudio</string>
 	<key>CFBundleIconFile</key>
@@ -30,47 +59,18 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>XYZ VocalStudio — 人声修音与混音 · © 2026 jasminethurder</string>
-	<key>CFBundleDocumentTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleTypeName</key>
-			<string>VocalStudio 工程</string>
-			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
-			<key>LSHandlerRank</key>
-			<string>Owner</string>
-			<key>LSTypeIsPackage</key>
-			<true/>
-			<key>LSItemContentTypes</key>
-			<array>
-				<string>app.xyz.vocalstudio.project</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeName</key>
-			<string>音频文件</string>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>LSHandlerRank</key>
-			<string>Alternate</string>
-			<key>LSItemContentTypes</key>
-			<array>
-				<string>public.audio</string>
-			</array>
-		</dict>
-	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>app.xyz.vocalstudio.project</string>
-			<key>UTTypeDescription</key>
-			<string>VocalStudio 工程</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>com.apple.package</string>
 				<string>public.composite-content</string>
 			</array>
+			<key>UTTypeDescription</key>
+			<string>VocalStudio 工程</string>
+			<key>UTTypeIdentifier</key>
+			<string>app.xyz.vocalstudio.project</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
@@ -80,5 +80,9 @@
 			</dict>
 		</dict>
 	</array>
+	<key>VSUpdatePublicKey</key>
+	<string>+dftXbi3mJG4e2pZufPaCceI+3cUnKHvmtAl5fSzL28=</string>
+	<key>VSUpdateRepository</key>
+	<string>jasminethurder/XYZ-VocalStudio</string>
 </dict>
 </plist>

@@ -361,9 +361,12 @@ struct LevelBar: View {
 }
 
 extension Color {
-    /// 全应用统一的强调色
-    static let vocalAccent = Color(red: 0.98, green: 0.45, blue: 0.35)
+    /// 全应用统一的强调色（默认主题：偏蓝）
+    static let vocalAccent = Color(red: 0.23, green: 0.46, blue: 0.96)
+    /// 强调色往靛蓝走的深色端：图标小方块的斜向渐变用
+    static let vocalAccentDeep = Color(red: 0.40, green: 0.32, blue: 0.92)
     static let pitchOriginal = Color.secondary.opacity(0.55)
+    /// 修音后的音高曲线：保持暖色，和蓝色音块、强调色区分开
     static let pitchCorrected = Color(red: 0.98, green: 0.45, blue: 0.35)
     static let noteBlock = Color(red: 0.36, green: 0.62, blue: 0.98)
 }
@@ -392,7 +395,7 @@ enum VocalStyle {
 
     /// 强调色渐变（主按钮、播放键、开关）：上亮下深，和剪辑轨上的片段同一个方向
     static let accentGradient = LinearGradient(
-        colors: [Color(red: 1.0, green: 0.56, blue: 0.46), Color.vocalAccent],
+        colors: [Color(red: 0.40, green: 0.62, blue: 1.0), Color.vocalAccent],
         startPoint: .top, endPoint: .bottom)
 
     private static func adaptive(light: (Double, Double, Double, Double), dark: (Double, Double, Double, Double)) -> Color {
@@ -636,7 +639,7 @@ struct SheetHeader: View {
         HStack(alignment: subtitle == nil ? .center : .top, spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(LinearGradient(colors: [Color.vocalAccent, Color(red: 0.93, green: 0.33, blue: 0.45)],
+                    .fill(LinearGradient(colors: [Color.vocalAccent, Color.vocalAccentDeep],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                 Image(systemName: systemImage)
                     .font(.system(size: 16, weight: .semibold))

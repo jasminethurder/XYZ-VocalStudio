@@ -35,6 +35,10 @@ struct HeaderBar: View {
 
             Spacer(minLength: 12)
 
+            if let v = Updater.shared.pendingVersion {
+                UpdateAvailableBadge(version: v)
+            }
+
             Button { state.showingExport = true } label: {
                 Label("导出", systemImage: "square.and.arrow.up")
             }

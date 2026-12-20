@@ -2,6 +2,7 @@ import SwiftUI
 import VocalCore
 import VocalDSP
 import VocalPitch
+import UpdateKit
 
 // 【D 负责】在这里登记 D 的调试视图（--snapshot --view <名字>）
 //   main          主窗口（带 --project 时显示工程，否则是欢迎页）
@@ -16,6 +17,7 @@ import VocalPitch
 //   main-loop     循环区打开（概览刻度条上的循环条）、中间区切到频响曲线时修音渲染状态显示在播放条
 //   main-clips    剪辑过的工程（裁掉开头结尾、删掉中间一段、一处只拆分），选中一个片段；main-clips-gap 选中删掉的部分
 //   drop-hint / welcome-drop                           拖文件进窗口时的高亮提示（有工程 / 欢迎页）
+//   update-available / update-ready-busy / update-downloading   软件更新窗口；main-update 顶栏上的“新版本”提示
 extension DebugViews {
     static var d: [String: DebugViewEntry] {
         [
@@ -86,6 +88,21 @@ extension DebugViews {
             "export-sheet": DebugViewEntry(prepare: { DemoProject.ensure($0) }, make: { s in
                 AnyView(DialogPreview { ExportSheet(state: s) })
             }),
+            "update-available": DebugViewEntry(prepare: { _ in
+                Updater.shared.setPhaseForSnapshot(.available(Updater.snapshotManifest))
+            }, make: { _ in AnyView(DialogPreview { UpdateView() }) }),
+            "update-downloading": DebugViewEntry(prepare: { _ in
+                Updater.shared.setPhaseForSnapshot(.downloading(Updater.snapshotManifest, 0.42))
+            }, make: { _ in AnyView(DialogPreview { UpdateView() }) }),
+            "update-ready-busy": DebugViewEntry(prepare: { s in
+                s.busy = BusyState(title: "正在导出…", progress: 0.3)
+                Updater.shared.quitBlocker = { Updater.busyReason(s.busy) }
+                Updater.shared.setPhaseForSnapshot(.ready(Updater.snapshotManifest))
+            }, make: { _ in AnyView(DialogPreview { UpdateView() }) }),
+            "main-update": DebugViewEntry(prepare: { s in
+                DemoProject.ensure(s)
+                Updater.shared.setPhaseForSnapshot(.available(Updater.snapshotManifest))
+            }, make: { AnyView(ContentView(state: $0)) }),
             "save-preset": DebugViewEntry(prepare: { DemoProject.ensure($0) }, make: { s in
                 AnyView(DialogPreview { SavePresetSheet(state: s) })
             }),
