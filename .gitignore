@@ -1,0 +1,19 @@
+# SwiftPM / Xcode
+.build*/
+.swiftpm/
+*.xcodeproj
+xcuserdata/
+DerivedData/
+
+# Build output (scripts/build-app.sh)
+build/
+dist/
+
+# Local test audio (real recordings, not in the repo; see README)
+TestAudio/
+
+# Personal listening notes used to calibrate the presets (kept on this Mac only)
+docs/偏好参考-*
+
+# macOS
+.DS_Store
