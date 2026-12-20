@@ -140,8 +140,12 @@ struct MainEditorView: View {
         VStack(spacing: 0) {
             HeaderBar(state: state)
             Divider()
+            TimelineEditBar(state: state)
+            Divider()
             TimelineOverviewView(state: state)
                 .frame(height: 74)
+            ClipTrackView(state: state)
+                .frame(height: 40)
             Divider()
             HStack(spacing: 0) {
                 VStack(spacing: 0) {

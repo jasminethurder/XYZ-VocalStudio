@@ -10,8 +10,9 @@ struct TransportBar: View {
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
-                TransportIconButton(systemImage: "backward.end.fill", help: "回到开头（Home）") {
-                    state.seek(to: 0)
+                TransportIconButton(systemImage: "backward.end.fill",
+                                    help: state.isTimelineEdited && state.keptStart > 0 ? "回到成品开头（第一个片段，Home）" : "回到开头（Home）") {
+                    state.seekToStart()
                 }
                 PlayPauseButton(transport: state.transport) { state.togglePlay() }
                 TransportToggleButton(systemImage: "repeat", isOn: state.transport.loopEnabled,

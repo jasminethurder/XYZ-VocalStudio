@@ -61,6 +61,8 @@ struct EditSnapshot: Equatable {
     var presetID: String?
     /// 音色匹配开关（nil = 工程没有测过音色）。开关会改 EQ，所以必须和 EQ 一起撤销，否则开关显示和实际 EQ 对不上
     var toneMatchEnabled: Bool? = nil
+    /// 时间轴剪辑（nil = 整段）
+    var clips: [TimelineClip]? = nil
 }
 
 /// 导入时发现录音本身不能用（给用户的中文说明）
@@ -130,7 +132,14 @@ enum ImportProblem: LocalizedError, Equatable {
     // MARK: 界面状态
     var inspectorTab: InspectorTab = .pitch
     var centerView: CenterView = .pitchEditor
-    var selectedNoteIDs: Set<Int> = []
+    var selectedNoteIDs: Set<Int> = [] {
+        // 选了音符就不再选着片段（Delete 键只作用于一种东西）
+        didSet { if !selectedNoteIDs.isEmpty && (!selectedClipIndices.isEmpty || selectedGapTime != nil) { clearTimelineSelection() } }
+    }
+    /// 剪辑轨上选中的片段（编号 = timelineClips 的下标）
+    var selectedClipIndices: Set<Int> = []
+    /// 剪辑轨上选中的“删掉的部分”（记一个落在里面的时间）
+    var selectedGapTime: Double?
     var abMode: ABMode = .processed {
         didSet { if abMode != oldValue { applyABToEngine() } }
     }
@@ -321,7 +330,7 @@ enum ImportProblem: LocalizedError, Equatable {
     }
 
     /// 任何修改之后：重算修音 / 更新混音引擎 / 记录撤销 / 安排自动保存
-    private func afterEdit(pitch: Bool, mix: Bool, coalesce: Bool = true, recordUndo: Bool = true) {
+    private func afterEdit(pitch: Bool, mix: Bool, timeline: Bool = false, coalesce: Bool = true, recordUndo: Bool = true) {
         guard let project else { return }
         if pitch {
             recomputeCorrectedCurve()
@@ -329,6 +338,11 @@ enum ImportProblem: LocalizedError, Equatable {
         }
         if mix {
             playback.setSettings(project.mix)
+            scheduleLoudnessUpdate(delay: 1.0)
+        }
+        if timeline {
+            applyTimelineToEngine()
+            // 响度补偿按剪辑后的成品测（拖片段边缘时等松手再测）
             scheduleLoudnessUpdate(delay: 1.0)
         }
         if recordUndo { recordChange(coalesce: coalesce) }
@@ -848,6 +862,12 @@ enum ImportProblem: LocalizedError, Equatable {
 
         playback.load(original: prepared.originalStore, tuned: prepared.tunedStore,
                       backingL: prepared.backingL, backingR: prepared.backingR, sampleRate: sr)
+        clearTimelineSelection()
+        // 工程里存的剪辑（旧工程没有 = 整段）。越界、重叠的片段在这里整理好
+        project?.clips = TimelineEdit.normalized(proj.clips, duration: duration)
+        committed = currentSnapshot
+        applyTimelineToEngine()
+        if let first = timelineClips.first, first.start > 0 { seek(to: first.start) }
         playback.setSettings(proj.mix)
         playback.setMonitor(vocalMuted: false, backingMuted: false)
         playback.setBypass(original: false, gainDb: 0)
@@ -986,6 +1006,7 @@ enum ImportProblem: LocalizedError, Equatable {
         tunedOverview = nil
         correctedCurve = []
         selectedNoteIDs = []
+        clearTimelineSelection()
         undoStack = []
         redoStack = []
         committed = nil
@@ -1027,9 +1048,16 @@ enum ImportProblem: LocalizedError, Equatable {
                                    cancellable: true), job: jobID)
             let relay = self.progressRelay(job: jobID)
             let finalVocal = vocal
-            let result = await Self.offMain {
-                MixRenderer.render(vocal: finalVocal, backing: backingAudio, sampleRate: sr, settings: mix, content: content,
-                                   progress: { relay.report($0 * 0.95) })
+            // 剪辑过：只导出保留的片段，按时间顺序接起来（接缝交叉淡化，成品开头/结尾淡入淡出）
+            let clips = project.clips
+            let fadeDryEdges = TimelineEdit.removesAudio(clips, duration: Double(finalVocal.count) / max(sr, 1))
+            let result = await Self.offMain { () -> RenderResult in
+                let edited = TimelineEdit.apply(vocal: finalVocal, backing: backingAudio, clips: clips, sampleRate: sr)
+                var v = edited.vocal
+                // 修音干声不经过混音引擎（那里才有首尾淡入淡出）：剪过的开头/结尾可能正好在唱的中间，这里补上
+                if content == .tunedDryVocal && fadeDryEdges { TimelineEdit.fadeEdges(&v) }
+                return MixRenderer.render(vocal: v, backing: edited.backing, sampleRate: sr, settings: mix, content: content,
+                                          progress: { relay.report($0 * 0.95) })
             }
             try Task.checkCancellation()
             self.setBusy(BusyState(title: "正在写入文件…", detail: url.lastPathComponent, progress: 0.97), job: jobID)
@@ -1092,13 +1120,160 @@ enum ImportProblem: LocalizedError, Equatable {
         if hasUnsavedChanges || autosaveTask != nil { saveProject() }
     }
 
+    // MARK: 时间轴剪辑（拆分 / 删除片段，非破坏，见 TimelineEdit）
+
+    /// 录音总长（秒，剪辑前）
+    var recordingDuration: Double { transport.duration }
+    /// 当前的片段（没剪辑时是一个整段）
+    var timelineClips: [TimelineClip] { TimelineEdit.clips(project?.clips, duration: recordingDuration) }
+    /// 删掉的部分（片段之间的空隙、裁掉的开头和结尾）
+    var timelineGaps: [TimelineClip] { TimelineEdit.gaps(project?.clips, duration: recordingDuration) }
+    /// 是否剪辑过（拆分过或删过东西）
+    var isTimelineEdited: Bool { project?.clips != nil }
+    /// 是否删掉了录音的一部分（只拆分、没删东西时为 false）
+    var timelineRemovesAudio: Bool { !timelineGaps.isEmpty }
+    /// 成品时长（保留的片段加起来）
+    var keptDuration: Double { TimelineEdit.keptDuration(project?.clips, duration: recordingDuration) }
+    /// 成品在原始录音里的开头 / 结尾
+    var keptStart: Double { timelineClips.first?.start ?? 0 }
+    var keptEnd: Double { timelineClips.last?.end ?? recordingDuration }
+    /// 播放头在哪个片段里（nil = 在删掉的部分里）
+    var clipIndexAtPlayhead: Int? {
+        TimelineEdit.clipIndex(at: transport.currentTime, clips: project?.clips, duration: recordingDuration)
+    }
+    /// 能不能在播放头处拆分（离片段两头都至少 0.1 秒）
+    var canSplitAtPlayhead: Bool {
+        hasProject && TimelineEdit.canSplit(project?.clips, at: transport.currentTime, duration: recordingDuration)
+    }
+    /// 选中的片段能不能删（至少要留一个）
+    var canDeleteSelectedClips: Bool {
+        !selectedClipIndices.isEmpty && selectedClipIndices.count < timelineClips.count
+    }
+
+    /// 改剪辑（统一入口：整理、记录撤销、更新播放、自动保存）
+    private func setClips(_ clips: [TimelineClip]?, coalesce: Bool) {
+        guard project != nil else { return }
+        let new = TimelineEdit.normalized(clips, duration: recordingDuration)
+        guard new != project!.clips else { return }
+        project!.clips = new
+        afterEdit(pitch: false, mix: false, timeline: true, coalesce: coalesce)
+    }
+
+    /// 在 t（默认播放头）处把所在片段一分为二。成功时选中后一半（方便接着按 Delete 删掉）
+    @discardableResult
+    func splitClip(at time: Double? = nil) -> Bool {
+        let t = time ?? transport.currentTime
+        guard hasProject, let new = TimelineEdit.splitting(project?.clips, at: t, duration: recordingDuration) else { return false }
+        setClips(new, coalesce: false)
+        if let i = timelineClips.firstIndex(where: { abs($0.start - t) < 1e-9 }) { selectClip(i) }
+        return true
+    }
+
+    /// 删掉选中的片段（删掉的部分变成空隙，播放时跳过、导出时不要，随时可以恢复）
+    func deleteSelectedClips() {
+        deleteClips(selectedClipIndices)
+    }
+
+    func deleteClips(_ indices: Set<Int>) {
+        guard hasProject, !indices.isEmpty else { return }
+        guard let new = TimelineEdit.deleting(project?.clips, indices: indices, duration: recordingDuration) else {
+            if indices.count >= timelineClips.count {
+                showNotice("至少要留一个片段。想换成别的片段，可以先选中要保留的那段，再点“只留选中”。")
+            }
+            return
+        }
+        let playheadClip = clipIndexAtPlayhead
+        setClips(new, coalesce: false)
+        clearTimelineSelection()
+        // 播放头所在的片段被删了：停着的时候移到下一段开头（播放中由播放引擎自己跳过）
+        if let i = playheadClip, indices.contains(i), !transport.isPlaying {
+            let t = transport.currentTime
+            if let next = timelineClips.first(where: { $0.start >= t }) { seek(to: next.start) } else { seek(to: keptEnd) }
+        }
+    }
+
+    /// 只保留选中的片段（例如只发布其中一段），其余的都删掉
+    func keepOnlySelectedClips() {
+        keepOnlyClips(selectedClipIndices)
+    }
+
+    func keepOnlyClips(_ indices: Set<Int>) {
+        guard hasProject, let new = TimelineEdit.keepingOnly(project?.clips, indices: indices, duration: recordingDuration) else { return }
+        setClips(new, coalesce: false)
+        clearTimelineSelection()
+        if !transport.isPlaying, let first = new.first { seek(to: first.start) }
+    }
+
+    /// 恢复 t 所在的那段删掉的部分
+    func restoreGap(at t: Double) {
+        guard hasProject, let new = TimelineEdit.restoringGap(project?.clips, at: t, duration: recordingDuration) else { return }
+        setClips(new, coalesce: false)
+        clearTimelineSelection()
+    }
+
+    /// 恢复整段（取消所有拆分和删除）
+    func restoreAllClips() {
+        guard hasProject, project?.clips != nil else { return }
+        setClips(nil, coalesce: false)
+        clearTimelineSelection()
+    }
+
+    /// 拖动片段的开头/结尾（拖动期间请包在 beginEditGesture / endEditGesture 里，一次拖动 = 一步撤销）
+    func setClipBounds(_ index: Int, start: Double? = nil, end: Double? = nil) {
+        guard hasProject, let new = TimelineEdit.settingBounds(project?.clips, index: index, start: start, end: end,
+                                                               duration: recordingDuration) else { return }
+        setClips(new, coalesce: true)
+    }
+
+    /// 选中片段（extend = ⇧/⌘ 加选或取消）
+    func selectClip(_ index: Int, extend: Bool = false) {
+        guard timelineClips.indices.contains(index) else { return }
+        selectedGapTime = nil
+        if extend {
+            if selectedClipIndices.contains(index) { selectedClipIndices.remove(index) } else { selectedClipIndices.insert(index) }
+        } else {
+            selectedClipIndices = [index]
+        }
+        if !selectedNoteIDs.isEmpty { selectedNoteIDs = [] }
+    }
+
+    /// 选中 t 所在的删掉的部分（剪辑条上会出现“恢复这段”）
+    func selectGap(at t: Double) {
+        guard timelineGaps.contains(where: { t >= $0.start && t <= $0.end }) else { return }
+        selectedClipIndices = []
+        selectedGapTime = t
+        if !selectedNoteIDs.isEmpty { selectedNoteIDs = [] }
+    }
+
+    /// 选中的删掉的部分
+    var selectedGap: TimelineClip? {
+        guard let t = selectedGapTime else { return nil }
+        return timelineGaps.first { t >= $0.start && t <= $0.end }
+    }
+
+    func clearTimelineSelection() {
+        if !selectedClipIndices.isEmpty { selectedClipIndices = [] }
+        if selectedGapTime != nil { selectedGapTime = nil }
+    }
+
+    /// 把剪辑交给播放引擎（播放、循环都只走保留的片段）
+    private func applyTimelineToEngine() {
+        guard let project, !vocalOriginal.isEmpty else { return }
+        let segs = TimelineEdit.segments(project.clips, sampleRate: project.sampleRate, frameCount: vocalOriginal.count)
+        playback.setSegments(segs)
+        // 选中的片段编号可能已经不存在
+        let count = timelineClips.count
+        if selectedClipIndices.contains(where: { $0 >= count }) { selectedClipIndices = selectedClipIndices.filter { $0 < count } }
+    }
+
     // MARK: 播放
     func togglePlay() {
         if transport.isPlaying { pause() } else { play() }
     }
     func play() {
         guard hasProject, playback.isLoaded else { return }
-        if transport.currentTime >= transport.duration - 0.05 { seek(to: 0) }
+        // 已经在成品结尾（最后一个保留片段的末尾）：从成品开头重新放
+        if transport.currentTime >= keptEnd - 0.05 { seek(to: keptStart) }
         if transport.loopEnabled, transport.loopEnd - transport.loopStart >= 0.1,
            transport.currentTime < transport.loopStart || transport.currentTime >= transport.loopEnd {
             seek(to: transport.loopStart)
@@ -1122,7 +1297,11 @@ enum ImportProblem: LocalizedError, Equatable {
     }
     func stop() {
         pause()
-        seek(to: 0)
+        seekToStart()
+    }
+    /// 回到开头（Home）：剪辑过时是第一个保留片段的开头
+    func seekToStart() {
+        seek(to: keptStart)
     }
     func seek(to time: Double) {
         guard hasProject else { return }
@@ -1194,7 +1373,7 @@ enum ImportProblem: LocalizedError, Equatable {
             playback.pause()
             transport.isPlaying = false
             stopTransportTimer()
-            transport.currentTime = transport.duration
+            transport.currentTime = keptEnd
             return
         }
         if abs(transport.currentTime - r.time) > 1e-4 { transport.currentTime = r.time }
@@ -1219,7 +1398,7 @@ enum ImportProblem: LocalizedError, Equatable {
     private var currentSnapshot: EditSnapshot? {
         guard let p = project else { return nil }
         return EditSnapshot(pitch: p.pitch, noteEdits: p.noteEdits, mix: p.mix, presetID: p.presetID,
-                            toneMatchEnabled: p.toneMatch?.enabled)
+                            toneMatchEnabled: p.toneMatch?.enabled, clips: p.clips)
     }
 
     // MARK: 手势分组（一次拖动 = 一步撤销）
@@ -1281,11 +1460,13 @@ enum ImportProblem: LocalizedError, Equatable {
         project!.mix = snap.mix
         project!.presetID = snap.presetID
         if let tm = snap.toneMatchEnabled, project!.toneMatch != nil { project!.toneMatch!.enabled = tm }
+        project!.clips = snap.clips
         committed = snap
         lastEditTime = .distantPast
-        // 选中的音符可能已不存在，保留无妨
+        // 选中的音符可能已不存在，保留无妨；片段编号可能变了，取消选择
+        if snap.clips != current.clips { clearTimelineSelection() }
         afterEdit(pitch: snap.pitch != current.pitch || snap.noteEdits != current.noteEdits,
-                  mix: snap.mix != current.mix, recordUndo: false)
+                  mix: snap.mix != current.mix, timeline: snap.clips != current.clips, recordUndo: false)
     }
 
     // MARK: 其他
@@ -1407,13 +1588,18 @@ enum ImportProblem: LocalizedError, Equatable {
         let backingAudio = backing
         let sr = project.sampleRate
         let mix = project.mix
+        let clips = project.clips
         Task { @MainActor [weak self] in
             let r = await Self.offMain { () -> (makeup: Double, bypass: Double) in
-                let makeup = MixRenderer.makeupGainDb(vocal: tuned, backing: backingAudio, sampleRate: sr, settings: mix)
+                // 按剪辑后的成品测（和导出一致）
+                let edited = TimelineEdit.apply(vocal: tuned, backing: backingAudio, clips: clips, sampleRate: sr)
+                let editedOriginal = TimelineEdit.apply(vocal: original, backing: nil, clips: clips, sampleRate: sr).vocal
+                let makeup = MixRenderer.makeupGainDb(vocal: edited.vocal, backing: edited.backing, sampleRate: sr, settings: mix)
                 let target = mix.master.normalize
                     ? mix.master.targetLUFS
-                    : MixRenderer.measurePreMasterLUFS(vocal: tuned, backing: backingAudio, sampleRate: sr, settings: mix)
-                let bypass = MixRenderer.bypassGainDb(vocal: original, backing: backingAudio, sampleRate: sr, settings: mix, targetLUFS: target)
+                    : MixRenderer.measurePreMasterLUFS(vocal: edited.vocal, backing: edited.backing, sampleRate: sr, settings: mix)
+                let bypass = MixRenderer.bypassGainDb(vocal: editedOriginal, backing: edited.backing, sampleRate: sr, settings: mix,
+                                                      targetLUFS: target)
                 return (makeup.isFinite ? makeup : 0, bypass.isFinite ? bypass : 0)
             }
             guard let self else { return }

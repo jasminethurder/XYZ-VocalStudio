@@ -59,6 +59,10 @@ struct ExportSheet: View {
 
             loudnessInfo
 
+            if state.timelineRemovesAudio {
+                clipsInfo
+            }
+
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: "doc")
@@ -96,6 +100,27 @@ struct ExportSheet: View {
         case .tunedDryVocal: return c.displayName + "：只修音准，不加任何效果"
         case .backing: return state.backing == nil ? c.displayName + "（没有伴奏）" : c.displayName + "（经过让位和母带处理）"
         }
+    }
+
+    /// 剪辑过：说明只导出保留的片段
+    private var clipsInfo: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "scissors.circle.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(Color.vocalAccent)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("只导出剪辑后的 \(state.timelineClips.count) 个片段，共 \(TimelineClipFormat.duration(state.keptDuration))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Text("删掉的部分不导出，片段按时间顺序接起来，接缝处自动交叉淡化；开头和结尾有很短的淡入淡出，不会“咔”一声。想要完整的录音，先在剪辑条上点“恢复整段”。")
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.vocalAccent.opacity(0.07)))
     }
 
     @ViewBuilder private var loudnessInfo: some View {

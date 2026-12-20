@@ -42,6 +42,34 @@ struct PlaybackTrackSet: @unchecked Sendable {
     var backingLCount = 0
     var backingR: UnsafePointer<Float>?
     var backingRCount = 0
+    /// 时间轴剪辑的连续段（SegmentStore 的内存：每段 4 个 Int = 起点、终点、与下一段接缝的交叉淡化半长、在成品里的起点）。
+    /// nil = 整段 [0, frames)
+    var segments: UnsafePointer<Int>?
+    var segmentCount = 0
+    /// 成品总长（样本）；segments 为 nil 时不用
+    var outputTotal = 0
+}
+
+/// 剪辑段落（不可变，音频线程只读）。可以在任何线程创建；只在主线程释放。
+final class SegmentStore: @unchecked Sendable {
+    static let stride = 4
+    let pointer: UnsafeMutablePointer<Int>
+    let count: Int
+    let outputTotal: Int
+
+    init(_ segments: [TimelineSegment]) {
+        count = segments.count
+        pointer = .allocate(capacity: max(1, segments.count * Self.stride))
+        for (i, s) in segments.enumerated() {
+            pointer[i * Self.stride] = s.start
+            pointer[i * Self.stride + 1] = s.end
+            pointer[i * Self.stride + 2] = s.joinOut
+            pointer[i * Self.stride + 3] = s.outputStart
+        }
+        outputTotal = TimelineEdit.outputLength(segments)
+    }
+
+    deinit { pointer.deallocate() }
 }
 
 /// 主线程 → 音频线程
@@ -102,6 +130,11 @@ final class PlaybackRenderContext: @unchecked Sendable {
     private var prevTunedCount = 0
     private var prevTunedVersion = 0
     private var xfadeRemaining = 0
+    // 时间轴剪辑：当前所在的段（-1 = 还没定位，= 段数 = 已经过了最后一段）和接缝交叉淡化的进度
+    private var segIdx = -1
+    private var joinLeft = 0             // 接缝交叉淡化还剩几个样本（0 = 不在接缝里）
+    private var joinLength = 0
+    private var joinPos = 0              // 下一段里同时在读的位置
 
     private let vBuf: UnsafeMutablePointer<Float>
     private let lBuf: UnsafeMutablePointer<Float>
@@ -196,6 +229,11 @@ final class PlaybackRenderContext: @unchecked Sendable {
             xfadeRemaining = 0
             prevTuned = nil
         }
+        if new.segments != old.segments || new.segmentCount != old.segmentCount {
+            // 剪辑改了：重新定位（当前位置被删掉时，下一个样本起淡出后跳到下一段）
+            joinLeft = 0
+            segIdx = -1
+        }
         c = snap
     }
 
@@ -205,6 +243,8 @@ final class PlaybackRenderContext: @unchecked Sendable {
         xfadeRemaining = 0
         prevTuned = nil
         prevTunedCount = 0
+        joinLeft = 0
+        segIdx = -1
     }
 
     /// 停止后的尾巴：混响/延迟（尤其是反馈很大的延迟）4 秒后还听得见时继续处理，直到真的安静（最多 30 秒），
@@ -215,6 +255,46 @@ final class PlaybackRenderContext: @unchecked Sendable {
         var pk: Float = 0
         for i in 0..<m { pk = max(pk, max(abs(l[i]), abs(r[i]))) }
         if pk > 3e-5 { tailRemaining = m }      // 高于约 −90 dBFS：再处理一块
+    }
+
+    // MARK: 剪辑段落（音频线程：只读裸指针，不分配）
+
+    /// 段数（没有剪辑 = 1 段整段）
+    @inline(__always) private func segmentCount(_ t: PlaybackTrackSet) -> Int {
+        t.segments != nil ? t.segmentCount : 1
+    }
+
+    /// 第 i 段的字段：0 起点、1 终点、2 与下一段接缝的半长、3 在成品里的起点
+    @inline(__always) private func segmentValue(_ t: PlaybackTrackSet, _ i: Int, _ field: Int) -> Int {
+        if let p = t.segments { return p[i * SegmentStore.stride + field] }
+        switch field {
+        case 1: return t.frames
+        default: return 0
+        }
+    }
+
+    /// 按当前位置找到所在的段：在删掉的部分里时移到下一段开头；过了最后一段时 segIdx = 段数
+    private func locateSegment(_ t: PlaybackTrackSet) {
+        joinLeft = 0
+        let n = segmentCount(t)
+        var i = 0
+        while i < n && segmentValue(t, i, 1) <= pos { i += 1 }
+        if i < n && pos < segmentValue(t, i, 0) { pos = segmentValue(t, i, 0) }
+        segIdx = i
+    }
+
+    /// 位置 p 的人声样本：修音后（换缓冲时与旧缓冲交叉淡化）和原声按 A/B 混合
+    @inline(__always) private func vocalSample(_ t: PlaybackTrackSet, _ p: Int) -> Float {
+        guard p >= 0 else { return 0 }
+        var tv: Float = (t.tuned != nil && p < t.tunedCount) ? t.tuned![p] : 0
+        if xfadeRemaining > 0 {
+            let u = Float(xfadeRemaining) * step     // 1 → 0
+            let a = u * u * (3 - 2 * u)             // 旧缓冲的权重（smoothstep：两端斜率为 0，没有拐点）
+            let pv: Float = (prevTuned != nil && p < prevTunedCount) ? prevTuned![p] : 0
+            tv = tv + (pv - tv) * a
+        }
+        let ov: Float = (t.original != nil && p < t.originalCount) ? t.original![p] : 0
+        return tv + (ov - tv) * abMix
     }
 
     private var inTail = false
@@ -232,7 +312,15 @@ final class PlaybackRenderContext: @unchecked Sendable {
             lastSeekSeq = c.seekSeq
             endLatched = false
             let target = max(0, min(c.seekTarget, t.frames))
-            if gain > 0 { pendingJump = target } else { pos = target; pendingJump = -1 }
+            if gain > 0 {
+                pendingJump = target
+            } else {
+                pos = target
+                pendingJump = -1
+                joinLeft = 0
+                segIdx = -1
+                locateSegment(t)
+            }
         }
 
         if !audible && gain == 0 && pendingJump < 0 {
@@ -252,8 +340,10 @@ final class PlaybackRenderContext: @unchecked Sendable {
         let fade = Self.fadeFrames
         let hasLoop = c.loopEnabled && c.loopEnd - c.loopStart > 4 * fade
         let abTarget: Float = c.useOriginal ? 1 : 0
-        let frames = t.frames
-        let endFadeStart = frames - MixRenderer.edgeFadeFrames
+        let segCount = segmentCount(t)
+        // 成品总长：结尾最后 256 个样本淡出用（没有剪辑时就是录音长度，与以前完全相同）
+        let outTotal = t.segments != nil ? t.outputTotal : t.frames
+        let endFadeStart = outTotal - MixRenderer.edgeFadeFrames
         let s = step
 
         for i in 0..<m {
@@ -262,34 +352,85 @@ final class PlaybackRenderContext: @unchecked Sendable {
             if gain == 0 && pendingJump >= 0 {
                 pos = pendingJump
                 pendingJump = -1
+                joinLeft = 0
+                segIdx = -1
+                locateSegment(t)
             }
             if abMix < abTarget { abMix = min(abTarget, abMix + s) } else if abMix > abTarget { abMix = max(abTarget, abMix - s) }
 
             var v: Float = 0, bl: Float = 0, br: Float = 0
             if gain > 0 {
-                if pos < frames {
-                    var tv: Float = (t.tuned != nil && pos < t.tunedCount) ? t.tuned![pos] : 0
-                    if xfadeRemaining > 0 {
-                        let u = Float(xfadeRemaining) * s       // 1 → 0
-                        let a = u * u * (3 - 2 * u)             // 旧缓冲的权重（smoothstep：两端斜率为 0，没有拐点）
-                        let pv: Float = (prevTuned != nil && pos < prevTunedCount) ? prevTuned![pos] : 0
-                        tv = tv + (pv - tv) * a
+                // 剪辑改了、或者第一次播放：定位到所在的段。当前位置已经被删掉、而声音还开着时，先淡出再跳过去
+                if segIdx < 0 && pendingJump < 0 {
+                    let before = pos
+                    locateSegment(t)
+                    if gain > 4 * s && (pos != before || segIdx >= segCount) {
+                        // 淡出后再跳到新位置（当前位置已经在最后一段之后时：淡出后回到原地，随即播放结束）
+                        pendingJump = pos
+                        pos = before
+                        segIdx = -1
                     }
-                    let ov: Float = (t.original != nil && pos < t.originalCount) ? t.original![pos] : 0
+                }
+                if pendingJump >= 0 {
+                    // 正在淡出准备跳转：原地继续读（不管剪辑），gain 降到 0 后再跳
+                    if pos < t.frames {
+                        let g = gain
+                        v = vocalSample(t, pos) * g
+                        if let p = t.backingL, pos < t.backingLCount { bl = p[pos] * g }
+                        if let p = t.backingR, pos < t.backingRCount { br = p[pos] * g }
+                        pos += 1
+                    }
+                } else if segIdx >= 0 && segIdx < segCount {
+                    let segEnd = segmentValue(t, segIdx, 1)
+                    let joinOut = segmentValue(t, segIdx, 2)
+                    // 进入和下一段的接缝：以接缝为中心交叉淡化（与 TimelineEdit.flatten 相同）
+                    if joinLeft == 0 && joinOut > 0 && segIdx + 1 < segCount && pos >= segEnd - joinOut && pos < segEnd {
+                        joinLength = 2 * joinOut
+                        let k0 = pos - (segEnd - joinOut)
+                        joinLeft = joinLength - k0
+                        joinPos = segmentValue(t, segIdx + 1, 0) - joinOut + k0
+                    }
                     // 结尾最后 256 个样本淡出（与导出相同，录音最后一个样本还有声音时不会“咔”一声；
                     // 开头的淡入由上面的 gain 从 0 开始爬升完成，与导出的淡入完全相同）
-                    let g = pos >= endFadeStart ? gain * MixRenderer.edgeFadeGain(position: pos, total: frames) : gain
-                    v = (tv + (ov - tv) * abMix) * g
-                    if let p = t.backingL, pos < t.backingLCount { bl = p[pos] * g }
-                    if let p = t.backingR, pos < t.backingRCount { br = p[pos] * g }
-                    pos += 1
+                    let outIdx = segmentValue(t, segIdx, 3) + (pos - segmentValue(t, segIdx, 0))
+                    let g = outIdx >= endFadeStart ? gain * MixRenderer.edgeFadeGain(position: outIdx, total: outTotal) : gain
+                    var cv = vocalSample(t, pos)
+                    var cl: Float = (t.backingL != nil && pos >= 0 && pos < t.backingLCount) ? t.backingL![pos] : 0
+                    var cr: Float = (t.backingR != nil && pos >= 0 && pos < t.backingRCount) ? t.backingR![pos] : 0
+                    if joinLeft > 0 {
+                        let q = joinPos
+                        let w = TimelineEdit.crossfadeGains(joinLength - joinLeft, length: joinLength)
+                        let qv = vocalSample(t, q)
+                        let ql: Float = (t.backingL != nil && q >= 0 && q < t.backingLCount) ? t.backingL![q] : 0
+                        let qr: Float = (t.backingR != nil && q >= 0 && q < t.backingRCount) ? t.backingR![q] : 0
+                        cv = w.out * cv + w.in * qv
+                        cl = w.out * cl + w.in * ql
+                        cr = w.out * cr + w.in * qr
+                        joinPos += 1
+                        joinLeft -= 1
+                        pos += 1
+                        if joinLeft == 0 {
+                            // 接缝走完：已经在下一段里了
+                            pos = joinPos
+                            segIdx += 1
+                        }
+                    } else {
+                        pos += 1
+                        if pos >= segEnd {
+                            segIdx += 1
+                            if segIdx < segCount { pos = max(pos, segmentValue(t, segIdx, 0)) }
+                        }
+                    }
+                    v = cv * g
+                    bl = cl * g
+                    br = cr * g
                 }
                 tailRemaining = tailFrames
             }
             if hasLoop && playing && pendingJump < 0 && pos >= c.loopEnd - fade && pos < c.loopEnd {
                 pendingJump = c.loopStart
             }
-            if playing && !endLatched && pos >= frames && pendingJump < 0 {
+            if playing && !endLatched && pendingJump < 0 && (segIdx >= segCount || (segIdx < 0 && pos >= t.frames)) {
                 endLatched = true
                 finishedSeq &+= 1
             }
@@ -328,7 +469,12 @@ final class PlaybackEngine {
     private var tunedStore: SampleStore?
     private var backingLStore: SampleStore?
     private var backingRStore: SampleStore?
-    private var retired: [(version: Int, stores: [SampleStore])] = []
+    /// 时间轴剪辑的段落（nil = 整段）。lastSegments 留着在主线程换算循环区
+    private var segmentStore: SegmentStore?
+    private var lastSegments: [TimelineSegment] = []
+    /// 界面要求的循环区（秒）：剪辑改了以后按新的段落重新换算
+    private var requestedLoop: (enabled: Bool, start: Double, end: Double) = (false, 0, 0)
+    private var retired: [(version: Int, stores: [AnyObject])] = []
     private var version = 0
     private var lastFinishedSeq = 0
 
@@ -406,6 +552,9 @@ final class PlaybackEngine {
         tunedStore = tuned
         backingLStore = backingL
         backingRStore = backingR
+        segmentStore = nil
+        lastSegments = []
+        requestedLoop = (false, 0, 0)
         frameCount = max(original.count, tuned.count)
         retired.removeAll()
         vocalSpectrum.clear()
@@ -438,6 +587,9 @@ final class PlaybackEngine {
         tunedStore = nil
         backingLStore = nil
         backingRStore = nil
+        segmentStore = nil
+        lastSegments = []
+        requestedLoop = (false, 0, 0)
         retired.removeAll()
         frameCount = 0
         controls = PlaybackControls()
@@ -447,7 +599,8 @@ final class PlaybackEngine {
     }
 
     private func retireCurrent() {
-        let stores = [originalStore, tunedStore, backingLStore, backingRStore].compactMap { $0 }
+        let stores: [AnyObject] = [originalStore, tunedStore, backingLStore, backingRStore].compactMap { $0 }
+            + [segmentStore].compactMap { $0 }
         retired.append((version, stores))
     }
 
@@ -460,6 +613,7 @@ final class PlaybackEngine {
         if let s = tunedStore { t.tuned = UnsafePointer(s.pointer); t.tunedCount = s.count }
         if let s = backingLStore { t.backingL = UnsafePointer(s.pointer); t.backingLCount = s.count }
         if let s = backingRStore { t.backingR = UnsafePointer(s.pointer); t.backingRCount = s.count }
+        if let s = segmentStore { t.segments = UnsafePointer(s.pointer); t.segmentCount = s.count; t.outputTotal = s.outputTotal }
         controls.tracks = t
         push()
     }
@@ -535,14 +689,44 @@ final class PlaybackEngine {
     func seek(toTime t: Double) { seek(toFrame: Self.clampedFrame(t * sampleRate, frameCount: frameCount)) }
 
     func setLoop(enabled: Bool, start: Double, end: Double) {
-        let s = Self.clampedFrame(start * sampleRate, frameCount: frameCount, rounding: .down)
-        let e = Self.clampedFrame(end * sampleRate, frameCount: frameCount, rounding: .down)
-        guard controls.loopEnabled != enabled || controls.loopStart != s || controls.loopEnd != e else { return }
-        controls.loopEnabled = enabled && e > s
+        requestedLoop = (enabled, start, end)
+        let s0 = Self.clampedFrame(start * sampleRate, frameCount: frameCount, rounding: .down)
+        let e0 = Self.clampedFrame(end * sampleRate, frameCount: frameCount, rounding: .down)
+        // 循环区的两头落在删掉的部分里时，收到保留的部分上（否则跳回循环起点时会落进空隙，到了终点也不会往回跳）
+        let (s, e) = Self.effectiveLoop(start: s0, end: e0, segments: lastSegments)
+        let on = enabled && e > s
+        guard controls.loopEnabled != on || controls.loopStart != s || controls.loopEnd != e else { return }
+        controls.loopEnabled = on
         controls.loopStart = s
         controls.loopEnd = e
         push()
     }
+
+    /// 循环区按剪辑收窄：起点在删掉的部分里 → 下一段的开头；终点在删掉的部分里 → 上一段的结尾。没有保留的部分时返回空区间
+    static func effectiveLoop(start s: Int, end e: Int, segments: [TimelineSegment]) -> (Int, Int) {
+        guard !segments.isEmpty, s < e else { return (s, e) }
+        guard let first = segments.first(where: { $0.end > s }), let last = segments.last(where: { $0.start < e }) else { return (s, s) }
+        let a = max(s, first.start)
+        let b = min(e, last.end)
+        return b > a ? (a, b) : (s, s)
+    }
+
+    /// 时间轴剪辑：播放时只放这些段，段与段之间按 TimelineEdit 的交叉淡化接起来（与导出一致）。整段时传 [0, frameCount)
+    func setSegments(_ segments: [TimelineSegment]) {
+        guard isLoaded else { return }
+        let identity = TimelineEdit.isIdentity(segments, frameCount: frameCount) || segments.isEmpty
+        let new = identity ? [] : segments
+        guard new != lastSegments else { return }
+        retireCurrent()
+        lastSegments = new
+        segmentStore = identity ? nil : SegmentStore(new)
+        publishTracks()
+        purgeRetired()
+        setLoop(enabled: requestedLoop.enabled, start: requestedLoop.start, end: requestedLoop.end)
+    }
+
+    /// 当前的剪辑段落（空 = 整段；测试用）
+    var segments: [TimelineSegment] { lastSegments }
 
     /// 秒 × 采样率 → 样本位置：先在 Double 里夹到 [0, frameCount] 再转 Int（NaN/∞/超大值直接转 Int 会崩溃；NaN 按 0）
     static func clampedFrame(_ x: Double, frameCount: Int,

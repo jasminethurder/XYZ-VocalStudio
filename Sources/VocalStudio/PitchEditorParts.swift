@@ -301,6 +301,10 @@ struct PitchEditorTransportLayer: View {
                                     lowMidi: 0, highMidi: 1)
         let p = PitchEditorPalette(dark ? .dark : .light)
         ZStack(alignment: .topLeading) {
+            // 剪辑删掉的部分：压暗 + 斜线（这里的音不会播放和导出）
+            DeletedRegionsMask(gaps: state.timelineGaps, startTime: state.visibleStart, visibleDuration: state.visibleDuration,
+                               label: "已删除 · 不播放也不导出", dark: dark)
+                .equatable()
             if tr.loopEnd > tr.loopStart && tr.loopEnabled {
                 let x0 = g.x(time: tr.loopStart), x1 = g.x(time: tr.loopEnd)
                 if x1 > 0 && x0 < size.width {

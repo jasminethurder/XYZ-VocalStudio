@@ -77,9 +77,9 @@ enum PipelineCommands {
     // MARK: render
 
     static func render(_ raw: [String]) throws {
-        let args = try Args(raw, valueOptions: ["vocal", "backing", "preset", "preset-file", "content", "format"], flagOptions: ["no-tune", "no-tone-match"])
+        let args = try Args(raw, valueOptions: ["vocal", "backing", "preset", "preset-file", "content", "format", "keep"], flagOptions: ["no-tune", "no-tone-match"])
         guard args.positional.count == 1, let vocalPath = args.options["vocal"] else {
-            throw CLIError("用法：vocalcli render --vocal <v.wav> [--backing <b.wav>] [--preset id] [--content full|vocal|dry|backing] [--no-tune] <out.wav|out.m4a>", usage: true)
+            throw CLIError("用法：vocalcli render --vocal <v.wav> [--backing <b.wav>] [--preset id] [--content full|vocal|dry|backing] [--keep 0:10-1:05,1:20-2:30] [--no-tune] <out.wav|out.m4a>", usage: true)
         }
         let outURL = fileURL(args.positional[0])
         let format = try parseFormat(args.options["format"], url: outURL)
@@ -97,6 +97,19 @@ enum PipelineCommands {
             if b.frameCount > vocal.count { vocal += [Float](repeating: 0, count: b.frameCount - vocal.count) }
             backing = b.padded(to: vocal.count)
         }
+        // 剪辑：只导出这些片段（原始录音里的时间），和应用里的拆分/删除一样（分析、修音仍按整首做）
+        var clips: [TimelineClip]?
+        if let k = args.options["keep"] {
+            guard let ranges = TimelineEdit.parseRanges(k) else {
+                throw CLIError("--keep 的格式不对：\(k)（例：--keep 0:10-1:05,1:20-2:30，单位秒或 分:秒）")
+            }
+            let total = Double(vocal.count) / sr
+            // 整理时会丢掉录音以外的部分；一段都不剩时整理结果是 nil（= 整段），这里要报错而不是导出整段
+            guard ranges.contains(where: { min($0.end, total) - max($0.start, 0) >= TimelineEdit.minClipSeconds }) else {
+                throw CLIError("--keep 的范围不在录音里（录音长 \(Fmt.f(total, 1)) 秒）")
+            }
+            clips = TimelineEdit.normalized(ranges, duration: total)
+        }
         let t1 = now()
         let analysis = VocalAnalyzer.analyze(vocal, sampleRate: sr)
         let t2 = now()
@@ -113,13 +126,21 @@ enum PipelineCommands {
             tuned = VocalTuner.render(vocal, sampleRate: sr, analysis: analysis, settings: project.pitch, edits: project.noteEdits)
         }
         let t3 = now()
-        let result = MixRenderer.render(vocal: tuned, backing: backing, sampleRate: sr, settings: project.mix, content: content)
+        let edited = TimelineEdit.apply(vocal: tuned, backing: backing, clips: clips, sampleRate: sr)
+        var renderVocal = edited.vocal
+        let totalSeconds = Double(vocal.count) / sr
+        if content == .tunedDryVocal && TimelineEdit.removesAudio(clips, duration: totalSeconds) { TimelineEdit.fadeEdges(&renderVocal) }
+        let result = MixRenderer.render(vocal: renderVocal, backing: edited.backing, sampleRate: sr, settings: project.mix, content: content)
         let t4 = now()
         try AudioFileIO.write(result.audio, to: outURL, format: format)
         let t5 = now()
 
         print("预设：\(preset.name)（\(preset.id)），内容：\(content.displayName)")
         print("调性：\(project.pitch.key.displayName)，音符 \(analysis.notes.count) 个，输入电平 \(Fmt.f(project.mix.vocal.inputTrimDb)) dB")
+        if let clips {
+            let list = clips.map { "\(Fmt.f($0.start, 2))–\(Fmt.f($0.end, 2))" }.joined(separator: "，")
+            print("剪辑：保留 \(clips.count) 段（\(list) 秒），成品 \(Fmt.f(TimelineEdit.keptDuration(clips, duration: totalSeconds), 2)) 秒（原 \(Fmt.f(totalSeconds, 2)) 秒）")
+        }
         printResult(result, out: outURL, format: format)
         print("耗时：读取 \(Fmt.secs(t1 - t0))，分析 \(Fmt.secs(t2 - t1))，修音 \(Fmt.secs(t3 - t2))，混音渲染 \(Fmt.secs(t4 - t3))，写文件 \(Fmt.secs(t5 - t4))，合计 \(Fmt.secs(t5 - t0))")
     }

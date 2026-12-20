@@ -109,7 +109,7 @@ struct VocalStudioCommands: Commands {
         CommandMenu("播放") {
             Button(state.transport.isPlaying ? "暂停　空格" : "播放　空格") { state.togglePlay() }
                 .disabled(!state.hasProject)
-            Button("回到开头　Home") { state.seek(to: 0) }
+            Button("回到开头　Home") { state.seekToStart() }
                 .disabled(!state.hasProject)
             Divider()
             Toggle("循环播放　L", isOn: Binding(get: { state.transport.loopEnabled }, set: { state.setLoopEnabled($0) }))
@@ -123,10 +123,27 @@ struct VocalStudioCommands: Commands {
             Toggle("伴奏静音", isOn: Binding(get: { state.backingMuted }, set: { state.backingMuted = $0 }))
                 .disabled(!state.hasProject || state.backing == nil)
         }
+        CommandMenu("剪辑") {
+            Button("在播放头处拆分") { state.splitClip() }
+                .keyboardShortcut("b")
+                .disabled(!state.canSplitAtPlayhead || state.busy != nil)
+            Button("删除选中的片段　⌫") { state.deleteSelectedClips() }
+                .disabled(!state.canDeleteSelectedClips)
+            Button("只保留选中的片段") { state.keepOnlySelectedClips() }
+                .disabled(state.selectedClipIndices.isEmpty || state.selectedClipIndices.count >= state.timelineClips.count)
+            Divider()
+            Button("恢复选中的删掉部分") {
+                if let g = state.selectedGap { state.restoreGap(at: g.start + g.duration / 2) }
+            }
+                .disabled(state.selectedGap == nil)
+            Button("恢复整段（取消所有剪辑）") { state.restoreAllClips() }
+                .disabled(!state.isTimelineEdited)
+        }
     }
 }
 
-/// 全局单键快捷键：空格 播放/暂停、L 循环、B A/B、Home 回到开头、⌘A 全选音符。
+/// 全局单键快捷键：空格 播放/暂停、L 循环、B A/B、Home 回到开头、⌘A 全选音符；
+/// 剪辑轨上选着片段时 Delete 删除片段、Esc 取消选择（没选片段时这两个键交给音高编辑器）。
 /// 正在输入框里打字时不拦截；有弹窗（导出面板等）时也不拦截。
 @MainActor
 enum GlobalKeyShortcuts {
@@ -171,7 +188,16 @@ enum GlobalKeyShortcuts {
             state.togglePlay()
             return true
         case 115:           // Home
-            state.seek(to: 0)
+            state.seekToStart()
+            return true
+        case 51, 117:       // Delete / 向前删除：选着剪辑轨上的片段时删片段（否则交给音高编辑器：选中的音恢复自动）
+            guard !state.selectedClipIndices.isEmpty else { return false }
+            if event.isARepeat { return true }
+            state.deleteSelectedClips()
+            return true
+        case 53:            // Esc：取消剪辑轨上的选择
+            guard !state.selectedClipIndices.isEmpty || state.selectedGapTime != nil else { return false }
+            state.clearTimelineSelection()
             return true
         default:
             break

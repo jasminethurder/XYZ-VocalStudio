@@ -20,6 +20,9 @@ public struct Project: Codable, Equatable, Sendable {
     public var presetID: String?
     /// 按录音匹配音色（导入时测量；nil = 旧工程或未测量）。启用时，应用预设会自动按补偿曲线修正 EQ。
     public var toneMatch: ToneMatchState?
+    /// 时间轴剪辑：保留哪些片段（原始录音里的时间，秒；见 TimelineEdit）。nil = 整段（旧工程没有这个字段，也是整段）。
+    /// 非破坏：原始音频、音符分析、修音都不动，播放和导出时只用这些片段。
+    public var clips: [TimelineClip]?
 
     public init(name: String, sampleRate: Double, hasBacking: Bool, separated: Bool = false, sourceFileName: String? = nil,
                 pitch: PitchCorrectionSettings = .init(), noteEdits: [Int: NoteEdit] = [:], mix: MixSettings = .init(),

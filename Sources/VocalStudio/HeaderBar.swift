@@ -101,7 +101,9 @@ struct HeaderBar: View {
 
     private var subtitle: String {
         guard let p = state.project else { return "" }
-        var parts: [String] = [TimeFormat.clock(state.transport.duration)]
+        var parts: [String] = [state.timelineRemovesAudio
+            ? "成品 \(TimeFormat.clock(state.keptDuration))（原 \(TimeFormat.clock(state.transport.duration))）"
+            : TimeFormat.clock(state.transport.duration)]
         parts.append(p.hasBacking ? (p.separated ? "人声 + 伴奏（自动分离）" : "人声 + 伴奏") : "只有人声")
         parts.append(state.pitchSettings.key.displayName)
         parts.append(String(format: "%.1f kHz", p.sampleRate / 1000))

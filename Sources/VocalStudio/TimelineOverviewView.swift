@@ -59,6 +59,7 @@ enum OverviewHit {
 
 struct TimelineOverviewView: View {
     @Bindable var state: AppState
+    @Environment(\.colorScheme) private var colorScheme
     @State private var mode: OverviewHit.Mode = .none
     @State private var startVisible: Double = 0
     @State private var startDuration: Double = 0
@@ -76,6 +77,10 @@ struct TimelineOverviewView: View {
                                        backing: state.backingOverview,
                                        duration: dur,
                                        rulerHeight: Self.rulerHeight)
+                    .equatable()
+                // 剪辑删掉的部分压暗（波形区，刻度条不压）
+                DeletedRegionsMask(gaps: state.timelineGaps, startTime: 0, visibleDuration: dur,
+                                   topInset: Self.rulerHeight, dark: colorScheme == .dark)
                     .equatable()
                 OverviewRangeLayer(visibleStart: state.visibleStart, visibleDuration: state.visibleDuration,
                                    loopEnabled: state.transport.loopEnabled,

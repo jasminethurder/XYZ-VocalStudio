@@ -19,9 +19,10 @@ XYZ VocalStudio 命令行工具（与 ARCHITECTURE.md 的“vocalcli”一节一
   vocalcli separate <mix> <outdir> [--fast|--best] [--reference 参照人声.wav]
       人声/伴奏分离（本机 Demucs，不联网），打印进度，输出 vocals.wav、backing.wav
   vocalcli render --vocal <v.wav> [--backing <b.wav>] [--preset id|名字] [--preset-file 预设.json]
-                  [--content full|vocal|dry|backing] [--format wav24|wav16|wav32f|m4a] [--no-tune] [--no-tone-match]
-                  <out.wav|out.m4a>
+                  [--content full|vocal|dry|backing] [--format wav24|wav16|wav32f|m4a] [--keep 范围]
+                  [--no-tune] [--no-tone-match] <out.wav|out.m4a>
       完整流程（分析 → 修音 → 混音 → 导出），打印 LUFS / 真峰值 / 耗时
+      --keep 0:10-1:05,1:20-2:30 只导出这些片段（秒或 分:秒，和应用里的拆分/删除一样，接缝自动交叉淡化）
   vocalcli process <mix> <outdir> [--preset id|名字] [--preset-file 预设.json] [--fast]
                    [--format wav24|wav16|wav32f|m4a] [--vocal-only] [--no-tone-match]
       一条龙：分离 → 建工程包 → 分析 → 修音 → 渲染导出，最后打印工程包路径（可以用应用打开）。

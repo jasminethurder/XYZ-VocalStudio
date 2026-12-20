@@ -14,6 +14,7 @@ import VocalPitch
 //   import-choice / export-sheet / save-preset          各个对话框
 //   preset-picker / preset-picker-modified             预设选择面板（每个预设带一句说明；改动过时有“恢复原始设置”）
 //   main-loop     循环区打开（概览刻度条上的循环条）、中间区切到频响曲线时修音渲染状态显示在播放条
+//   main-clips    剪辑过的工程（裁掉开头结尾、删掉中间一段、一处只拆分），选中一个片段；main-clips-gap 选中删掉的部分
 //   drop-hint / welcome-drop                           拖文件进窗口时的高亮提示（有工程 / 欢迎页）
 extension DebugViews {
     static var d: [String: DebugViewEntry] {
@@ -66,6 +67,18 @@ extension DebugViews {
                 s.transport.loopEnd = 9
                 s.transport.currentTime = 6.3
                 if let notes = s.analysis?.notes, notes.count > 6 { s.selectedNoteIDs = [notes[5].id, notes[6].id] }
+            }, make: { AnyView(ContentView(state: $0)) }),
+            // 剪辑过的工程：裁掉开头和结尾、删掉中间一段（像去掉间奏），另有一处只拆分没删；选中一个片段（有 --project 时用那个工程）
+            "main-clips": DebugViewEntry(prepare: { s in
+                DemoProject.ensure(s)
+                DemoProject.applyDemoClips(s)
+                if let c = s.timelineClips.dropFirst().first { s.selectClip(1); s.seek(to: c.start + c.duration * 0.4) }
+            }, make: { AnyView(ContentView(state: $0)) }),
+            // 同上，但选中的是删掉的部分（剪辑条上出现“恢复这段”）
+            "main-clips-gap": DebugViewEntry(prepare: { s in
+                DemoProject.ensure(s)
+                DemoProject.applyDemoClips(s)
+                if let g = s.timelineGaps.dropFirst().first { s.selectGap(at: g.start + g.duration / 2) }
             }, make: { AnyView(ContentView(state: $0)) }),
             "import-choice": DebugViewEntry(make: { s in
                 AnyView(DialogPreview { ImportChoiceSheet(state: s, url: URL(fileURLWithPath: "/Users/me/Music/我的翻唱-小情歌.m4a")) })
@@ -126,6 +139,15 @@ enum DemoProject {
     static func ensure(_ state: AppState) {
         guard !state.hasProject else { return }
         install(state)
+    }
+
+    /// 演示剪辑：在 6%、35%、50%、70%、90% 处拆开，删掉开头、中间一段和结尾（只用公开的剪辑操作，和用户点按钮一样）
+    static func applyDemoClips(_ state: AppState) {
+        let d = state.recordingDuration
+        guard d > 2 else { return }
+        for f in [0.06, 0.35, 0.5, 0.7, 0.9] { state.splitClip(at: d * f) }
+        state.deleteClips([0, 2, 5])
+        state.clearTimelineSelection()
     }
 
     static func install(_ state: AppState) {
