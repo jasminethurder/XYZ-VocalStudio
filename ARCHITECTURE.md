@@ -122,4 +122,4 @@ swift build --scratch-path .build-<你的代号> -c release --product vocalcli
   - 混音：人声音量/声像/输入电平、伴奏音量/输入电平/让位三项/高架、母带（自动响度开关、目标响度选择：-14 流媒体 / -12 偏响 / -16 安静 / 自定义、真峰值上限、限幅开关）。
   - 频响曲线编辑器（中间大图）：20 Hz–20 kHz 对数横轴、±18 dB 纵轴、网格和刻度标签；背景实时频谱（`playback.vocalSpectrum`，平滑后画填充）；每个频段一个可拖动节点（横向=频率、纵向=增益，滚轮/捏合改 Q，双击节点关闭/开启，右键菜单改类型/删除重置），各频段单独的淡色曲线 + 总曲线（强调色）；低切也画进总曲线。节点悬停显示频率/增益/Q。
   - 表头：输出 L/R 峰值条（-60…0 dBFS，-1 dB 以上变红）、瞬时与短期 LUFS 数字、压缩/齿音/刺耳/限幅增益衰减小条。用 `TimelineView(.animation)` 或 30 Hz 计时器轮询 `state.playback.meters()`。
-- 视觉：系统深色/浅色都要好看；强调色 `Color.vocalAccent`；控件统一用 `Components.swift`。
+- 视觉：系统深色/浅色都要好看；强调色 `Color.vocalAccent`；控件统一用 `Components.swift`。以剪辑条/剪辑轨为参照的统一规范在 `Components.swift` 的 `VocalStyle`：圆角（胶囊里的小块 6、工具条按钮 7、分段外框 8、卡片 10）、两层工具条底色（顶栏和播放条 `chrome`、剪辑条和中间区切换条 `strip`）、卡片底色/边线、凹槽 `well`、强调色渐变；按钮用 `.soft`（普通）和 `.accent`（主按钮），分段切换用 `AccentSegmentedControl`，开关用 `.accentSwitch` / `.accentSwitchOnly`，对话框标题用 `SheetHeader`。这些自绘控件在窗口不在前台时也保持强调色。

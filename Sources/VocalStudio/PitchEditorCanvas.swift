@@ -34,13 +34,14 @@ struct PitchEditorPalette {
     var correctedCurve: Color { Color.pitchCorrected }
 
     // 钢琴键
-    var whiteKey: Color { dark ? Color(white: 0.84) : Color(white: 1.0) }          // 白键靠弹奏端（右）
-    var whiteKeyBack: Color { dark ? Color(white: 0.70) : Color(white: 0.90) }      // 白键靠后（左），略暗
+    // 深色下白键压暗一些，不和旁边的深色画布形成刺眼的白条
+    var whiteKey: Color { dark ? Color(white: 0.66) : Color(white: 1.0) }          // 白键靠弹奏端（右）
+    var whiteKeyBack: Color { dark ? Color(white: 0.53) : Color(white: 0.90) }      // 白键靠后（左），略暗
     var blackKey: Color { dark ? Color(white: 0.06) : Color(white: 0.12) }          // 黑键后端
     var blackKeyFront: Color { dark ? Color(white: 0.20) : Color(white: 0.30) }     // 黑键前端
     var keyGap: Color { dark ? Color(white: 0.05) : Color(white: 0.70) }            // 白键之间的缝
     var keyMarkColumn: Color { dark ? Color(white: 0.13) : Color(white: 0.95) }   // 键右边调内音色条那一列的底色
-    var keyLabel: Color { dark ? Color.black.opacity(0.70) : Color.black.opacity(0.55) }
+    var keyLabel: Color { dark ? Color.black.opacity(0.78) : Color.black.opacity(0.55) }
     var keyboardEdge: Color { dark ? Color.black.opacity(0.6) : Color.black.opacity(0.18) }
 
     // 标尺

@@ -11,15 +11,19 @@ struct HeaderBar: View {
     @State private var showingPresets = false
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             openMenu
             Button { state.saveProject() } label: {
                 Label("保存", systemImage: "square.and.arrow.down")
             }
+            .buttonStyle(.soft)
             .help("保存工程（⌘S）。修改后 2 秒也会自动保存。")
             saveStatus
 
-            Divider().frame(height: 22).padding(.horizontal, 4)
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: 1, height: 24)
+                .padding(.horizontal, 6)
 
             projectInfo
                 .layoutPriority(-1)
@@ -33,16 +37,14 @@ struct HeaderBar: View {
 
             Button { state.showingExport = true } label: {
                 Label("导出", systemImage: "square.and.arrow.up")
-                    .padding(.horizontal, 6)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.vocalAccent)
+            .buttonStyle(AccentButtonStyle(horizontalPadding: 16))
             .help("把处理好的声音导出成 WAV / M4A 文件（⌘E）")
         }
         .controlSize(.regular)
         .padding(.horizontal, 14)
         .frame(height: 50)
-        .background(.bar)
+        .background(VocalStyle.chrome)
         .confirmationDialog(presetToDelete.map { "删除预设“\($0.name)”？" } ?? "",
                             isPresented: Binding(get: { presetToDelete != nil }, set: { if !$0 { presetToDelete = nil } }),
                             presenting: presetToDelete) { p in
@@ -53,8 +55,41 @@ struct HeaderBar: View {
         }
     }
 
+    /// “打开”：左边点一下 = 打开录音或工程；右边小箭头 = 更多导入方式
     private var openMenu: some View {
-        Menu {
+        let shape = RoundedRectangle(cornerRadius: VocalStyle.radiusButton, style: .continuous)
+        return HStack(spacing: 0) {
+            Button { state.showOpenPanel() } label: {
+                Label("打开", systemImage: "folder")
+                    .padding(.leading, 10)
+                    .padding(.trailing, 9)
+                    .frame(height: VocalStyle.toolbarControlHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("打开录音或工程（⌘O）")
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: 1, height: 14)
+            Menu {
+                openMenuItems
+            } label: {
+                Image(systemName: "chevron.down")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .tint(.secondary)
+            .fixedSize()
+            .frame(width: 24, height: VocalStyle.toolbarControlHeight)
+            .help("更多导入方式：带伴奏自动分离、只导入人声、分别导入人声和伴奏…")
+        }
+        .font(.system(size: 12, weight: .medium))
+        .background(shape.fill(Color.primary.opacity(0.06)))
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.05)))
+        .fixedSize()
+    }
+
+    @ViewBuilder private var openMenuItems: some View {
             Button("打开录音或工程…") { state.showOpenPanel() }
             Divider()
             Button("导入带伴奏的录音（自动分离）…") { state.showImportPanel(containsBacking: true) }
@@ -67,21 +102,25 @@ struct HeaderBar: View {
                 .disabled(!state.hasProject)
             Button("关闭工程") { state.closeProject() }
                 .disabled(!state.hasProject)
-        } label: {
-            Label("打开", systemImage: "folder")
-        } primaryAction: {
-            state.showOpenPanel()
-        }
-        .fixedSize()
-        .help("打开录音或工程（⌘O）。点右边小箭头有更多导入方式。")
     }
 
+    /// 保存状态小胶囊：绿点 = 已保存，橙点 = 有改动（2 秒后自动保存）
     @ViewBuilder private var saveStatus: some View {
         if state.hasProject {
-            Text(state.hasUnsavedChanges ? "有改动" : "已保存")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-                .frame(width: 40, alignment: .leading)
+            let dirty = state.hasUnsavedChanges
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(dirty ? Color.orange : Color.green.opacity(0.75))
+                    .frame(width: 6, height: 6)
+                Text(dirty ? "有改动" : "已保存")
+            }
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .background(Capsule().fill(Color.primary.opacity(0.05)))
+            .fixedSize()
+            .help(dirty ? "有还没保存的改动，停手 2 秒后会自动保存（也可以 ⌘S）" : "所有改动都已经保存到工程里")
         }
     }
 
@@ -114,25 +153,29 @@ struct HeaderBar: View {
 
     private var presetMenu: some View {
         Button { showingPresets.toggle() } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: "wand.and.stars")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.vocalAccent)
-                Text(presetTitle)
+                Text("预设")
+                    .foregroundStyle(.secondary)
+                Text(presetName)
+                    .fontWeight(.semibold)
                     .lineLimit(1)
                 if state.presetModified {
                     Text("已改动")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                        .foregroundStyle(Color.vocalAccent)
+                        .padding(.horizontal, 6)
+                        .frame(height: 16)
+                        .background(Capsule().fill(Color.vocalAccent.opacity(0.13)))
                 }
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 4)
         }
+        .buttonStyle(SoftButtonStyle(horizontalPadding: 11))
         .fixedSize()
         .disabled(!state.hasProject)
         .help(presetHelp)
@@ -144,9 +187,8 @@ struct HeaderBar: View {
         }
     }
 
-    private var presetTitle: String {
-        guard let p = state.currentPreset else { return "预设：自定义" }
-        return "预设：\(p.name)"
+    private var presetName: String {
+        state.currentPreset?.name ?? "自定义"
     }
 
     private var presetHelp: String {
@@ -170,18 +212,21 @@ struct ABSwitch: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            segment(.processed, title: "处理后", systemImage: "sparkles", color: Color.vocalAccent)
-            segment(.original, title: "原声", systemImage: "ear", color: .orange)
+            segment(.processed, title: "处理后", systemImage: "sparkles",
+                    fill: VocalStyle.accentGradient, glow: Color.vocalAccent)
+            segment(.original, title: "原声", systemImage: "ear",
+                    fill: LinearGradient(colors: [Color(red: 1.0, green: 0.70, blue: 0.30), .orange], startPoint: .top, endPoint: .bottom),
+                    glow: .orange)
         }
         .padding(2)
-        .background(Capsule().fill(Color.primary.opacity(0.07)))
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
         .opacity(enabled ? 1 : 0.5)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("A/B 对比")
     }
 
-    private func segment(_ m: ABMode, title: String, systemImage: String, color: Color) -> some View {
+    private func segment(_ m: ABMode, title: String, systemImage: String, fill: LinearGradient, glow: Color) -> some View {
         let on = mode == m
         return Button { mode = m } label: {
             HStack(spacing: 4) {
@@ -191,7 +236,12 @@ struct ABSwitch: View {
             .foregroundStyle(on ? Color.white : Color.secondary)
             .padding(.horizontal, 10)
             .frame(height: 24)
-            .background(Capsule().fill(on ? color : Color.clear))
+            .background {
+                if on {
+                    Capsule().fill(fill)
+                        .shadow(color: glow.opacity(0.35), radius: 2.5, y: 1)
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -360,11 +410,8 @@ struct SavePresetSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("存为我的预设").font(.system(size: 15, weight: .semibold))
-            Text("把当前的修音、音色、动态、空间和混音设置存起来，以后别的歌可以一键套用。调性和输入电平不会跟着预设走。")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            SheetHeader(systemImage: "wand.and.stars", title: "存为我的预设",
+                        subtitle: "把当前的修音、音色、动态、空间和混音设置存起来，以后别的歌可以一键套用。调性和输入电平不会跟着预设走。")
             TextField("预设名字，例如：我的温柔抒情", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
@@ -374,11 +421,13 @@ struct SavePresetSheet: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.orange)
             }
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
                 Button("取消", role: .cancel) { dismiss() }
+                    .buttonStyle(SoftButtonStyle(horizontalPadding: 16))
                     .keyboardShortcut(.cancelAction)
                 Button("保存", action: save)
+                    .buttonStyle(AccentButtonStyle(horizontalPadding: 20))
                     .keyboardShortcut(.defaultAction)
                     .disabled(trimmed.isEmpty)
             }

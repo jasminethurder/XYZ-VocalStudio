@@ -107,13 +107,8 @@ struct InspectorTabBar: View {
                     .frame(height: 26)
                     .background {
                         if on {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(scheme == .dark ? Color.vocalAccent.opacity(0.20) : Color.white)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .stroke(Color.vocalAccent.opacity(scheme == .dark ? 0.45 : 0.55), lineWidth: 1)
-                                )
-                                .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.08), radius: 1.5, y: 0.5)
+                            // 和中间区的“音高编辑 / 频响曲线”切换同一个样子
+                            SegmentSelectionBackground(dark: scheme == .dark)
                                 .matchedGeometryEffect(id: "tab", in: ns)
                         }
                     }

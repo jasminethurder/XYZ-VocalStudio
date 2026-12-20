@@ -28,13 +28,8 @@ struct ExportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("导出").font(.system(size: 17, weight: .semibold))
-                Text("把处理好的声音存成音频文件。导出的声音和你现在听到的“处理后”一样（试听时的人声/伴奏静音不影响导出）。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            SheetHeader(systemImage: "square.and.arrow.up", title: "导出",
+                        subtitle: "把处理好的声音存成音频文件。导出的声音和你现在听到的“处理后”一样（试听时的人声/伴奏静音不影响导出）。")
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("导出什么").font(.system(size: 12, weight: .semibold))
@@ -46,6 +41,11 @@ struct ExportSheet: View {
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: VocalStyle.radiusCard, style: .continuous).fill(VocalStyle.cardFill))
+                .overlay(RoundedRectangle(cornerRadius: VocalStyle.radiusCard, style: .continuous).strokeBorder(VocalStyle.cardStroke))
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -80,13 +80,17 @@ struct ExportSheet: View {
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
 
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
                 Button("取消", role: .cancel) { dismiss() }
+                    .buttonStyle(SoftButtonStyle(horizontalPadding: 16))
                     .keyboardShortcut(.cancelAction)
-                Button("选择位置并导出…", action: chooseAndExport)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!state.hasProject)
+                Button(action: chooseAndExport) {
+                    Label("选择位置并导出…", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(AccentButtonStyle(horizontalPadding: 16))
+                .keyboardShortcut(.defaultAction)
+                .disabled(!state.hasProject)
             }
         }
         .padding(22)
@@ -120,7 +124,8 @@ struct ExportSheet: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.vocalAccent.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: VocalStyle.radiusCard, style: .continuous).fill(Color.vocalAccent.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: VocalStyle.radiusCard, style: .continuous).strokeBorder(Color.vocalAccent.opacity(0.25)))
     }
 
     @ViewBuilder private var loudnessInfo: some View {
@@ -142,7 +147,8 @@ struct ExportSheet: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: VocalStyle.radiusCard, style: .continuous).fill(VocalStyle.cardFill))
+        .overlay(RoundedRectangle(cornerRadius: VocalStyle.radiusCard, style: .continuous).strokeBorder(VocalStyle.cardStroke))
     }
 
     /// 导出面板“响度”一栏的标题和说明（数值统一用 ValueFormat，负号是“−”）

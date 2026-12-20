@@ -160,10 +160,9 @@ struct EQBandCard: View {
         let color = EQPalette.color(index)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Toggle("", isOn: binding(\.enabled))
-                    .toggleStyle(.switch)
+                Toggle(band.inspectorLabel, isOn: binding(\.enabled))
+                    .toggleStyle(.accentSwitchOnly)
                     .controlSize(.mini)
-                    .labelsHidden()
                     .help("开关这个频段")
                 EQBandDot(index: index, enabled: band.enabled, size: 15)
                 Text(band.inspectorLabel)
@@ -252,13 +251,10 @@ struct EQBandCard: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .frame(width: 34, alignment: .leading)
-            Picker("", selection: binding(\.slopeDbPerOct)) {
-                Text("柔和（12 dB/倍频程）").tag(12)
-                Text("陡峭（24 dB/倍频程）").tag(24)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
+            AccentSegmentedControl(selection: binding(\.slopeDbPerOct), items: [
+                .init(value: 12, title: "柔和（12 dB/倍频程）"),
+                .init(value: 24, title: "陡峭（24 dB/倍频程）"),
+            ], size: .small, fillsWidth: true)
         }
         .frame(height: 22)
         .help("切得有多陡。")

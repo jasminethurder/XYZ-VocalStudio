@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // 共用控件（所有面板统一用这些，保证外观和交互一致）。可以新增控件，已有签名不要改。
 
@@ -236,9 +237,15 @@ struct SectionBox<Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 if let img = systemImage {
-                    Image(systemName: img).font(.system(size: 11)).foregroundStyle(Color.vocalAccent)
+                    // 小圆角色块里的图标（和欢迎页入口卡片同一种做法）
+                    Image(systemName: img)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.vocalAccent)
+                        .frame(width: 20, height: 20)
+                        .background(RoundedRectangle(cornerRadius: VocalStyle.radiusSmall, style: .continuous)
+                            .fill(Color.vocalAccent.opacity(0.13)))
                 }
-                Text(title).font(.system(size: 12, weight: .semibold))
+                Text(title).font(.system(size: 12.5, weight: .semibold))
                 if let help {
                     Image(systemName: "questionmark.circle")
                         .font(.system(size: 10))
@@ -247,7 +254,7 @@ struct SectionBox<Content: View>: View {
                 }
                 Spacer()
                 if let isOn {
-                    Toggle("", isOn: isOn).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                    Toggle(title, isOn: isOn).toggleStyle(.accentSwitchOnly).controlSize(.mini)
                 }
             }
             if expanded {
@@ -257,9 +264,11 @@ struct SectionBox<Content: View>: View {
                     .padding(.leading, 18)
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.07)))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: VocalStyle.radiusCard, style: .continuous).fill(VocalStyle.cardFill))
+        .overlay(RoundedRectangle(cornerRadius: VocalStyle.radiusCard, style: .continuous).strokeBorder(VocalStyle.cardStroke))
+        .shadow(color: .black.opacity(0.035), radius: 1.5, y: 0.5)
     }
 }
 
@@ -342,8 +351,8 @@ struct LevelBar: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.08))
-                RoundedRectangle(cornerRadius: 2).fill(color)
+                Capsule().fill(Color.primary.opacity(0.08))
+                Capsule().fill(color)
                     .frame(width: max(0, min(1, value)) * g.size.width)
             }
         }
@@ -357,4 +366,302 @@ extension Color {
     static let pitchOriginal = Color.secondary.opacity(0.55)
     static let pitchCorrected = Color(red: 0.98, green: 0.45, blue: 0.35)
     static let noteBlock = Color(red: 0.36, green: 0.62, blue: 0.98)
+}
+
+// MARK: - 视觉规范（以剪辑条 / 剪辑轨为参照：圆角色块、强调色渐变、小胶囊标签）
+// 圆角：胶囊里的小块 6 · 工具条按钮 7 · 分段切换外框 / 小卡片 8 · 分组框和对话框里的卡片 10。
+// 工具条分两层：顶栏和播放条用 chrome，剪辑条和中间区切换条用 strip；内容区（检查器、编辑器）在它们中间。
+
+enum VocalStyle {
+    static let radiusSmall: CGFloat = 6
+    static let radiusButton: CGFloat = 7
+    static let radiusMedium: CGFloat = 8
+    static let radiusCard: CGFloat = 10
+    /// 顶栏 / 播放条上按钮的统一高度（A/B 开关、预设按钮、导出按钮对齐）
+    static let toolbarControlHeight: CGFloat = 28
+
+    /// 顶栏、播放条（最外层工具条）的底色
+    static let chrome = adaptive(light: (0.988, 0.986, 0.984, 1), dark: (0.165, 0.165, 0.172, 1))
+    /// 剪辑条、中间区切换条（第二层工具条）的底色
+    static let strip = adaptive(light: (0.960, 0.958, 0.956, 1), dark: (0.138, 0.138, 0.145, 1))
+    /// 卡片（分组框、对话框里的选项和说明）：浅色下是白卡片，深色下比底色亮一点
+    static let cardFill = adaptive(light: (1, 1, 1, 0.82), dark: (1, 1, 1, 0.045))
+    static let cardStroke = adaptive(light: (0, 0, 0, 0.07), dark: (1, 1, 1, 0.07))
+    /// 凹进去的“槽”（时间读数、表头、分段切换的底）
+    static let well = adaptive(light: (0, 0, 0, 0.045), dark: (1, 1, 1, 0.055))
+
+    /// 强调色渐变（主按钮、播放键、开关）：上亮下深，和剪辑轨上的片段同一个方向
+    static let accentGradient = LinearGradient(
+        colors: [Color(red: 1.0, green: 0.56, blue: 0.46), Color.vocalAccent],
+        startPoint: .top, endPoint: .bottom)
+
+    private static func adaptive(light: (Double, Double, Double, Double), dark: (Double, Double, Double, Double)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
+        })
+    }
+}
+
+/// 工具条上的普通按钮：淡灰色圆角底，悬停加深（和剪辑条的小按钮同一个样子，高一点）
+struct SoftButtonStyle: ButtonStyle {
+    var height: CGFloat = VocalStyle.toolbarControlHeight
+    var horizontalPadding: CGFloat = 10
+
+    func makeBody(configuration: Configuration) -> some View {
+        SoftButtonBody(configuration: configuration, height: height, horizontalPadding: horizontalPadding)
+    }
+}
+
+private struct SoftButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let height: CGFloat
+    let horizontalPadding: CGFloat
+    @State private var hover = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: VocalStyle.radiusButton, style: .continuous)
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, horizontalPadding)
+            .frame(height: height)
+            .background(shape.fill(Color.primary.opacity(fill)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.05)))
+            .contentShape(shape)
+            .opacity(enabled ? 1 : 0.4)
+            .onHover { hover = $0 }
+    }
+
+    private var fill: Double {
+        guard enabled else { return 0.05 }
+        if configuration.isPressed { return 0.14 }
+        return hover ? 0.10 : 0.06
+    }
+}
+
+/// 主按钮（导出等）：强调色渐变 + 白字 + 上沿高光，窗口不在前台时也保持珊瑚色
+struct AccentButtonStyle: ButtonStyle {
+    var height: CGFloat = VocalStyle.toolbarControlHeight
+    var horizontalPadding: CGFloat = 14
+
+    func makeBody(configuration: Configuration) -> some View {
+        AccentButtonBody(configuration: configuration, height: height, horizontalPadding: horizontalPadding)
+    }
+}
+
+private struct AccentButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let height: CGFloat
+    let horizontalPadding: CGFloat
+    @State private var hover = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: VocalStyle.radiusButton, style: .continuous)
+        configuration.label
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, horizontalPadding)
+            .frame(height: height)
+            .background {
+                shape.fill(VocalStyle.accentGradient)
+                    .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.12 : 0)))
+                    .overlay(shape.fill(Color.white.opacity(hover && enabled && !configuration.isPressed ? 0.08 : 0)))
+                    .overlay(shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0)],
+                                                               startPoint: .top, endPoint: .center), lineWidth: 1))
+            }
+            .shadow(color: Color.vocalAccent.opacity(enabled ? 0.30 : 0), radius: 3, y: 1)
+            .contentShape(shape)
+            .opacity(enabled ? 1 : 0.45)
+            .onHover { hover = $0 }
+    }
+}
+
+extension ButtonStyle where Self == SoftButtonStyle {
+    static var soft: SoftButtonStyle { SoftButtonStyle() }
+}
+
+extension ButtonStyle where Self == AccentButtonStyle {
+    static var accent: AccentButtonStyle { AccentButtonStyle() }
+}
+
+/// 分段切换（和右侧检查器的页签同一个样子）：浅灰底槽；选中项浅色下是白底、深色下是强调色淡底，
+/// 外加强调色描边和文字。regular 用在工具条上（高 26），small 用在检查器的行里（高 20）。
+struct AccentSegmentedControl<Value: Hashable>: View {
+    struct Item {
+        let value: Value
+        let title: String
+        var systemImage: String? = nil
+    }
+
+    enum Size { case regular, small }
+
+    @Binding var selection: Value
+    let items: [Item]
+    var size: Size = .regular
+    /// 每段等宽、撑满可用宽度（检查器行里用）；否则按文字宽度
+    var fillsWidth = false
+
+    @Namespace private var ns
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items.indices, id: \.self) { i in
+                segment(items[i])
+            }
+        }
+        .padding(size == .small ? 2 : 3)
+        .background(RoundedRectangle(cornerRadius: size == .small ? VocalStyle.radiusSmall + 1 : VocalStyle.radiusMedium,
+                                     style: .continuous)
+            .fill(Color.primary.opacity(scheme == .dark ? 0.07 : 0.06)))
+        .opacity(enabled ? 1 : 0.5)
+    }
+
+    private func segment(_ item: Item) -> some View {
+        let on = item.value == selection
+        let fontSize: CGFloat = size == .small ? 11.5 : 12
+        return Button {
+            guard selection != item.value else { return }
+            withAnimation(.snappy(duration: 0.18)) { selection = item.value }
+        } label: {
+            HStack(spacing: 4) {
+                if let img = item.systemImage {
+                    Image(systemName: img)
+                        .font(.system(size: fontSize - 1, weight: on ? .semibold : .regular))
+                }
+                Text(item.title)
+                    .font(.system(size: fontSize, weight: on ? .semibold : .regular))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(on ? Color.vocalAccent : Color.secondary)
+            .padding(.horizontal, size == .small ? 8 : 11)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
+            .frame(height: size == .small ? 20 : 26)
+            .background {
+                if on {
+                    SegmentSelectionBackground(radius: VocalStyle.radiusSmall, dark: scheme == .dark)
+                        .matchedGeometryEffect(id: "selection", in: ns)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// 分段切换 / 检查器页签里选中那一段的底
+struct SegmentSelectionBackground: View {
+    var radius: CGFloat = VocalStyle.radiusSmall
+    let dark: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(dark ? Color.vocalAccent.opacity(0.20) : Color.white)
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(Color.vocalAccent.opacity(dark ? 0.45 : 0.55), lineWidth: 1))
+            .shadow(color: .black.opacity(dark ? 0 : 0.08), radius: 1.5, y: 0.5)
+    }
+}
+
+/// 开关：打开是强调色渐变、关闭是灰色，窗口不在前台时也一眼看得出开没开。
+/// 大小跟 controlSize（mini 26×15，small 31×18，其余 38×22）。showsLabel = false 时只画开关（相当于 labelsHidden）。
+struct AccentSwitchToggleStyle: ToggleStyle {
+    var showsLabel = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            if showsLabel { configuration.label }
+            AccentSwitchTrack(isOn: configuration.$isOn)
+        }
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
+    }
+}
+
+extension ToggleStyle where Self == AccentSwitchToggleStyle {
+    /// 标题 + 开关
+    static var accentSwitch: AccentSwitchToggleStyle { AccentSwitchToggleStyle() }
+    /// 只有开关（标题只给辅助功能读）
+    static var accentSwitchOnly: AccentSwitchToggleStyle { AccentSwitchToggleStyle(showsLabel: false) }
+}
+
+private struct AccentSwitchTrack: View {
+    @Binding var isOn: Bool
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let h: CGFloat = controlSize == .mini ? 15 : (controlSize == .small ? 18 : 22)
+        let w: CGFloat = (h * 1.72).rounded()
+        let knob = h - 4
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule()
+                .fill(isOn ? AnyShapeStyle(VocalStyle.accentGradient)
+                           : AnyShapeStyle(Color.primary.opacity(scheme == .dark ? 0.22 : 0.15)))
+            Circle()
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.28), radius: 1, y: 0.5)
+                .frame(width: knob, height: knob)
+                .padding(2)
+        }
+        .frame(width: w, height: h)
+        .overlay(Capsule().strokeBorder(Color.black.opacity(isOn ? 0.05 : 0.08), lineWidth: 0.5))
+        .opacity(enabled ? 1 : 0.45)
+        .contentShape(Capsule())
+        .onTapGesture {
+            guard enabled else { return }
+            withAnimation(.snappy(duration: 0.16)) { isOn.toggle() }
+        }
+    }
+}
+
+/// 对话框的标题区：强调色渐变的圆角图标 + 标题 + 一句说明（欢迎页图标的小号版）
+struct SheetHeader: View {
+    let systemImage: String
+    let title: String
+    var subtitle: String? = nil
+    /// 说明只占一行、太长时中间省略（例如文件名）
+    var subtitleSingleLine = false
+
+    var body: some View {
+        HStack(alignment: subtitle == nil ? .center : .top, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.vocalAccent, Color(red: 0.93, green: 0.33, blue: 0.45)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: systemImage)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 36, height: 36)
+            .shadow(color: Color.vocalAccent.opacity(0.3), radius: 5, y: 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+                if let subtitle {
+                    if subtitleSingleLine {
+                        Text(subtitle)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    } else {
+                        Text(subtitle)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
 }

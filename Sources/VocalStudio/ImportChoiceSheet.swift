@@ -9,18 +9,8 @@ struct ImportChoiceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("这段录音里有伴奏吗？")
-                    .font(.system(size: 17, weight: .semibold))
-                HStack(spacing: 5) {
-                    Image(systemName: "doc.richtext")
-                    Text(url.lastPathComponent)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            }
+            SheetHeader(systemImage: "waveform", title: "这段录音里有伴奏吗？",
+                        subtitle: url.lastPathComponent, subtitleSingleLine: true)
 
             ImportOptionCard(
                 systemImage: "music.mic.circle.fill",
@@ -50,12 +40,14 @@ struct ImportChoiceSheet: View {
                     let backing = AppState.chooseAudioFile(title: "选择伴奏文件", message: "选和“\(vocal.lastPathComponent)”配套的伴奏")
                     state.importSeparateTracks(vocalURL: vocal, backingURL: backing)
                 }
+                .buttonStyle(.soft)
                 .help("这段是人声，伴奏在另一个文件里")
                 Spacer()
                 Button("取消", role: .cancel) {
                     state.pendingImportURL = nil
                     dismiss()
                 }
+                .buttonStyle(SoftButtonStyle(horizontalPadding: 16))
                 .keyboardShortcut(.cancelAction)
             }
         }
@@ -110,10 +102,15 @@ struct ImportOptionCard: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10)
-                .fill(Color.primary.opacity(hover && enabled ? 0.07 : 0.035)))
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(isDefault && enabled ? Color.vocalAccent.opacity(0.6) : Color.primary.opacity(0.1), lineWidth: isDefault && enabled ? 1.5 : 1))
+            .background(RoundedRectangle(cornerRadius: VocalStyle.radiusCard + 2, style: .continuous)
+                .fill(VocalStyle.cardFill)
+                .overlay(RoundedRectangle(cornerRadius: VocalStyle.radiusCard + 2, style: .continuous)
+                    .fill(Color.vocalAccent.opacity(hover && enabled ? 0.06 : 0))))
+            .overlay(RoundedRectangle(cornerRadius: VocalStyle.radiusCard + 2, style: .continuous)
+                .strokeBorder(isDefault && enabled ? Color.vocalAccent.opacity(0.6)
+                                                   : (hover && enabled ? Color.vocalAccent.opacity(0.4) : VocalStyle.cardStroke),
+                              lineWidth: isDefault && enabled ? 1.5 : 1))
+            .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

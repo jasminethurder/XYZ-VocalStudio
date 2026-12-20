@@ -93,11 +93,9 @@ struct PitchEditorView: View {
             Button { fitPitch(); fitTime() } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 18)
-                    .contentShape(Rectangle())
+                    .frame(width: 26, height: 20)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PitchEditorIconButtonStyle())
             .help("显示全曲（横向和纵向都适应）")
         }
         .overlay(alignment: .trailing) { Rectangle().fill(p.keyboardEdge).frame(width: 1) }
@@ -151,6 +149,8 @@ struct PitchEditorView: View {
                 .font(.system(size: 11))
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+                .shadow(color: .black.opacity(0.10), radius: 4, y: 1.5)
             }
             if state.isRenderingTune {
                 HStack(spacing: 6) {
@@ -161,6 +161,8 @@ struct PitchEditorView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+                .shadow(color: .black.opacity(0.10), radius: 4, y: 1.5)
             }
         }
         .allowsHitTesting(!state.pitchSettings.enabled)

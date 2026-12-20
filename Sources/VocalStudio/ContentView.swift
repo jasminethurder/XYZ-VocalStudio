@@ -180,12 +180,10 @@ struct CenterSwitcherBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Picker("", selection: centerBinding) {
-                Label("音高编辑", systemImage: "pianokeys").tag(CenterView.pitchEditor)
-                Label("频响曲线", systemImage: "waveform.path").tag(CenterView.eqCurve)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            AccentSegmentedControl(selection: centerBinding, items: [
+                .init(value: CenterView.pitchEditor, title: "音高编辑", systemImage: "pianokeys"),
+                .init(value: CenterView.eqCurve, title: "频响曲线", systemImage: "waveform.path"),
+            ])
             .fixedSize()
             .help("中间大图在“音高编辑”（修音准）和“频响曲线”（调音色）之间切换")
 
@@ -206,8 +204,8 @@ struct CenterSwitcherBar: View {
                 .truncationMode(.tail)
         }
         .padding(.horizontal, 12)
-        .frame(height: 34)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+        .frame(height: 38)
+        .background(VocalStyle.strip)
     }
 
     private var centerBinding: Binding<CenterView> {

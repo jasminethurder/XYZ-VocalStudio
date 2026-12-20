@@ -119,7 +119,7 @@ struct TimelineEditBar: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 30)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+        .background(VocalStyle.strip)
         .animation(.easeOut(duration: 0.12), value: state.selectedGap)
     }
 

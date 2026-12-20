@@ -206,10 +206,9 @@ struct InspectorToggleRow: View {
                     .help(help)
             }
             Spacer(minLength: 4)
-            Toggle("", isOn: $isOn)
-                .toggleStyle(.switch)
+            Toggle(title, isOn: $isOn)
+                .toggleStyle(.accentSwitchOnly)
                 .controlSize(.mini)
-                .labelsHidden()
         }
         .frame(height: 22)
     }

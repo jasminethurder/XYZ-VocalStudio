@@ -56,12 +56,15 @@ struct TransportBar: View {
             Spacer(minLength: 8)
 
             MetersView(state: state)
-                .frame(minWidth: 330, maxWidth: 520, maxHeight: 46)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: VocalStyle.radiusMedium, style: .continuous).fill(VocalStyle.well))
+                .frame(minWidth: 330, maxWidth: 540, maxHeight: 46)
                 .layoutPriority(1)
         }
         .padding(.horizontal, 14)
         .frame(height: 58)
-        .background(.bar)
+        .background(VocalStyle.chrome)
     }
 
     /// 修音渲染状态。音高编辑器自己会在画面上方提示“正在更新修音…”，所以只在看不到编辑器（频响曲线）时显示这里，避免两处重复。
@@ -89,13 +92,16 @@ struct TransportTimeDisplay: View {
     let transport: TransportState
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(TimeFormat.precise(transport.currentTime))
-                .font(.system(size: 17, weight: .medium).monospacedDigit())
+                .font(.system(size: 17, weight: .semibold).monospacedDigit())
             Text("/ " + TimeFormat.precise(transport.duration))
-                .font(.system(size: 12).monospacedDigit())
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)
         }
+        .padding(.horizontal, 11)
+        .frame(height: 32)
+        .background(RoundedRectangle(cornerRadius: VocalStyle.radiusButton, style: .continuous).fill(VocalStyle.well))
         .fixedSize()
         .help("当前位置 / 总长（分:秒）")
     }
@@ -112,7 +118,12 @@ struct PlayPauseButton: View {
                 .foregroundStyle(.white)
                 .offset(x: transport.isPlaying ? 0 : 1.5)
                 .frame(width: 36, height: 36)
-                .background(Circle().fill(Color.vocalAccent))
+                .background {
+                    Circle().fill(VocalStyle.accentGradient)
+                        .overlay(Circle().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0)],
+                                                                      startPoint: .top, endPoint: .center), lineWidth: 1))
+                        .shadow(color: Color.vocalAccent.opacity(0.35), radius: 4, y: 1.5)
+                }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -131,7 +142,8 @@ struct TransportIconButton: View {
             Image(systemName: systemImage)
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 30, height: 28)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hover ? 0.09 : 0)))
+                .background(RoundedRectangle(cornerRadius: VocalStyle.radiusButton, style: .continuous)
+                    .fill(Color.primary.opacity(hover ? 0.09 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -161,9 +173,11 @@ struct TransportToggleButton: View {
             .foregroundStyle(isOn ? Color.vocalAccent : Color.secondary)
             .padding(.horizontal, title == nil ? 0 : 8)
             .frame(minWidth: 30)
-            .frame(height: title == nil ? 28 : 26)
-            .background(RoundedRectangle(cornerRadius: 6)
-                .fill(isOn ? Color.vocalAccent.opacity(0.16) : Color.primary.opacity(hover ? 0.09 : (title == nil ? 0 : 0.05))))
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: VocalStyle.radiusButton, style: .continuous)
+                .fill(isOn ? Color.vocalAccent.opacity(0.15) : Color.primary.opacity(hover ? 0.10 : (title == nil ? 0 : 0.06))))
+            .overlay(RoundedRectangle(cornerRadius: VocalStyle.radiusButton, style: .continuous)
+                .strokeBorder(isOn ? Color.vocalAccent.opacity(0.35) : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -192,10 +206,10 @@ struct MonitorButton: View {
                     .strikethrough(muted, color: .white.opacity(0.8))
             }
             .foregroundStyle(muted ? Color.white : (enabled ? Color.primary : Color.secondary))
-            .padding(.horizontal, 9)
-            .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 6)
-                .fill(muted ? Color.red.opacity(0.85) : Color.primary.opacity(hover && enabled ? 0.10 : 0.05)))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: VocalStyle.radiusButton, style: .continuous)
+                .fill(muted ? Color.red.opacity(0.85) : Color.primary.opacity(hover && enabled ? 0.10 : 0.06)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

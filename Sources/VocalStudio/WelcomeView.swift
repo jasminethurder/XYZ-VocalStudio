@@ -241,10 +241,13 @@ struct WelcomeActionCard: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 62)
-            .background(RoundedRectangle(cornerRadius: 11)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(hover && enabled ? 1 : 0.75)))
-            .overlay(RoundedRectangle(cornerRadius: 11)
-                .stroke(hover && enabled ? Color.vocalAccent.opacity(0.5) : Color.primary.opacity(0.09)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(VocalStyle.cardFill)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.vocalAccent.opacity(hover && enabled ? 0.05 : 0))))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(hover && enabled ? Color.vocalAccent.opacity(0.5) : VocalStyle.cardStroke))
+            .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -311,8 +314,9 @@ struct RecentProjectsPanel: View {
         }
         .padding(14)
         .frame(height: 366, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .controlBackgroundColor).opacity(0.75)))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.primary.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(VocalStyle.cardFill))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VocalStyle.cardStroke))
+        .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
     }
 
     private func ensureProjectsDirectory() -> URL {

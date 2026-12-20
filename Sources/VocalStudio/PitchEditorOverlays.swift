@@ -86,10 +86,10 @@ struct PitchEditorFloatingBar: View {
             barButton("arrow.left.and.right", help: "横向显示全曲") { fitTime() }
             barButton("arrow.up.and.down", help: "纵向适应全曲音高（⌥+滚轮 可以纵向缩放）") { fitPitch() }
         }
-        .padding(.horizontal, 4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(0.10)))
-        .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+        .padding(3)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: VocalStyle.radiusMedium + 1, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: VocalStyle.radiusMedium + 1, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
+        .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
     }
 
     private var divider: some View {
@@ -100,11 +100,30 @@ struct PitchEditorFloatingBar: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 24, height: 22)
-                .contentShape(Rectangle())
+                .frame(width: 26, height: 22)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PitchEditorIconButtonStyle())
         .help(help)
+    }
+}
+
+/// 音高编辑器上的小图标按钮（缩放条、左上角“显示全曲”）：平时淡色，悬停时出现圆角底
+struct PitchEditorIconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        IconButtonBody(configuration: configuration)
+    }
+
+    private struct IconButtonBody: View {
+        let configuration: ButtonStyle.Configuration
+        @State private var hover = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(hover ? Color.primary : Color.secondary)
+                .background(RoundedRectangle(cornerRadius: VocalStyle.radiusSmall, style: .continuous)
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.14 : (hover ? 0.08 : 0))))
+                .contentShape(Rectangle())
+                .onHover { hover = $0 }
+        }
     }
 }

@@ -31,12 +31,9 @@ struct PitchInspectorView: View {
             keyRow
             detectedKeyRow
             PitchInspectorRow(title: "风格") {
-                Picker("", selection: $state.pitchSettings.style) {
-                    ForEach(TuneStyle.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
+                AccentSegmentedControl(selection: $state.pitchSettings.style,
+                                       items: TuneStyle.allCases.map { .init(value: $0, title: $0.displayName) },
+                                       size: .small, fillsWidth: true)
             }
             HintText(state.pitchSettings.style == .natural
                      ? "自然：只把音往准里拉，保留滑音和颤音，听不出修过。"

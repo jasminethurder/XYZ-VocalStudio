@@ -85,7 +85,7 @@ struct EQEditorView: View {
             Toggle(isOn: $state.mixSettings.vocal.eq.enabled) {
                 Text("均衡").font(.system(size: 12, weight: .semibold))
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.accentSwitch)
             .controlSize(.small)
             .help("均衡（EQ）总开关。关掉后曲线只显示低切，方便对比处理前后的差别。")
 
