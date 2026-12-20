@@ -23,11 +23,11 @@ squircle.fill()
 ctx.restoreGState()
 
 squircle.addClip()
-// 暖色渐变：深紫 → 玫红 → 珊瑚橙
+// 蓝色渐变（和应用的默认主题一致）：深海军蓝 → 宝蓝 → 天蓝
 NSGradient(colors: [
-    NSColor(calibratedRed: 0.20, green: 0.10, blue: 0.36, alpha: 1),
-    NSColor(calibratedRed: 0.62, green: 0.16, blue: 0.42, alpha: 1),
-    NSColor(calibratedRed: 0.98, green: 0.47, blue: 0.34, alpha: 1),
+    NSColor(calibratedRed: 0.06, green: 0.09, blue: 0.28, alpha: 1),
+    NSColor(calibratedRed: 0.17, green: 0.33, blue: 0.86, alpha: 1),
+    NSColor(calibratedRed: 0.38, green: 0.72, blue: 1.00, alpha: 1),
 ])!.draw(in: rect, angle: 62)
 
 // 钢琴卷帘的横线
@@ -74,7 +74,7 @@ raw.stroke()
 
 ctx.saveGState()
 let glow = NSShadow()
-glow.shadowColor = NSColor(calibratedRed: 1, green: 0.85, blue: 0.6, alpha: 0.9)
+glow.shadowColor = NSColor(calibratedRed: 0.62, green: 0.86, blue: 1, alpha: 0.9)
 glow.shadowOffset = .zero
 glow.shadowBlurRadius = 26
 glow.set()
@@ -82,7 +82,7 @@ let tuned = pitchCurve(wobble: 16, snapped: true)
 tuned.lineWidth = 16
 tuned.lineCapStyle = .round
 tuned.lineJoinStyle = .round
-NSColor(calibratedRed: 1, green: 0.93, blue: 0.82, alpha: 1).setStroke()
+NSColor(calibratedRed: 0.90, green: 0.96, blue: 1, alpha: 1).setStroke()
 tuned.stroke()
 ctx.restoreGState()
 
