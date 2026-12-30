@@ -9,6 +9,7 @@ struct PitchInspectorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
+                TimingInspector(state: state)
                 tuningSection
                 breathSection
                 if !state.selectedNoteIDs.isEmpty, state.analysis != nil {
@@ -25,7 +26,7 @@ struct PitchInspectorView: View {
     // MARK: 修音
 
     private var tuningSection: some View {
-        SectionBox(title: "修音", systemImage: "tuningfork", isOn: $state.pitchSettings.enabled,
+        SectionBox(title: "音准修正", systemImage: "tuningfork", isOn: $state.pitchSettings.enabled,
                    help: "自动把唱偏的音往准的音拉。关掉就是原来的音准。") {
             if let summary = noteSummary { HintText(summary).padding(.bottom, 2) }
             keyRow
@@ -151,6 +152,7 @@ struct PitchInspectorView: View {
             VStack(alignment: .leading, spacing: 5) {
                 PitchInspectorTip(icon: "cursorarrow.click", text: "单击方块选中一个音；按住 ⇧ 加选；在空白处拖一个框选一片。")
                 PitchInspectorTip(icon: "arrow.up.and.down", text: "上下拖动方块改音高，自动对齐到半音；按住 ⌥ 拖可以细调。")
+                PitchInspectorTip(icon: "arrow.left.and.right", text: "左右拖动音块调节奏，拖边缘改音长。音块太窄时先放大。绿色虚线是参考人声。")
                 PitchInspectorTip(icon: "keyboard", text: "↑/↓ 升降半音（⌥ 每次 10 音分），←/→ 换到前后一个音，Delete 或双击恢复自动，⌘A 全选，Esc 取消。")
                 PitchInspectorTip(icon: "hand.draw", text: "双指滑动或滚轮移动画面；⌘+滚轮或捏合缩放时间；⌥+滚轮缩放音高。")
                 PitchInspectorTip(icon: "paintpalette", text: "蓝色 = 自动修，紫色 = 手动改过，灰色 = 不修；虚线框是原来的位置，红线是修音后的音高。")
@@ -265,9 +267,9 @@ struct PitchInspectorSelection: View {
         let edit = state.noteEdit(for: n.id)
         let center = state.correctedCenter(of: n)
         let target = state.targetMidi(of: n)
-        let hop = state.analysis?.track.frameDuration ?? 0
-        let start = Double(n.startFrame) * hop
-        let dur = Double(n.endFrame - n.startFrame) * hop
+        let time = state.noteTime(n)
+        let start = time.start
+        let dur = time.end - time.start
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(PitchMath.noteName(PitchEditorMath.roundedMidi(target)))
                 .font(.system(size: 22, weight: .semibold, design: .rounded))

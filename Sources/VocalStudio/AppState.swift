@@ -63,6 +63,7 @@ struct EditSnapshot: Equatable {
     var toneMatchEnabled: Bool? = nil
     /// 时间轴剪辑（nil = 整段）
     var clips: [TimelineClip]? = nil
+    var timing: TimingSettings? = nil
 }
 
 /// 导入时发现录音本身不能用（给用户的中文说明）
@@ -116,9 +117,25 @@ enum ImportProblem: LocalizedError, Equatable {
 }
 
 @MainActor @Observable final class AppState {
+    var singing: SingingRoom?
+
+    func openSingingRoom() {
+        guard !hasProject, busy == nil, singing == nil else { return }
+        singing = SingingRoom(in: projectsDirectory)
+    }
+
+    func mixRecording() {
+        guard let room = singing, let draft = room.draft, let folder = room.folder,
+              room.idle, room.hasTake, busy == nil else { return }
+        let fallback = room.currentBacking?.directory(in: room.libraryRoot)
+        let guide = (TimingReference.read(folder) ?? fallback.flatMap(TimingReference.read))?.transposed(by: draft.semitones)
+        importSeparateTracks(vocalURL: draft.take(folder), backingURL: draft.backing(folder), recordingName: draft.title, guide: guide)
+    }
+
     // MARK: 工程数据
     var projectURL: URL?
     var project: Project?
+    var timingMap = TimingMap()
     var analysis: VocalAnalysis?
     var vocalOriginal: [Float] = []           // 未修音人声（单声道）
     var vocalTuned: [Float] = []              // 修音后人声（单声道，与原声等长）
@@ -333,6 +350,9 @@ enum ImportProblem: LocalizedError, Equatable {
     private func afterEdit(pitch: Bool, mix: Bool, timeline: Bool = false, coalesce: Bool = true, recordUndo: Bool = true) {
         guard let project else { return }
         if pitch {
+            if let analysis, project.timing != committed?.timing || !recordUndo {
+                timingMap = TimingMap(analysis: analysis, settings: project.timing, duration: recordingDuration)
+            }
             recomputeCorrectedCurve()
             scheduleTuneRender()
         }
@@ -391,9 +411,14 @@ enum ImportProblem: LocalizedError, Equatable {
     func resetSelectedNotes() {
         guard project != nil, !selectedNoteIDs.isEmpty else { return }
         var edits = project!.noteEdits
-        for id in selectedNoteIDs { edits.removeValue(forKey: id) }
-        guard edits != project!.noteEdits else { return }
+        var timing = project!.timing
+        for id in selectedNoteIDs {
+            edits.removeValue(forKey: id)
+            timing?.manual.removeValue(forKey: id)
+        }
+        guard edits != project!.noteEdits || timing != project!.timing else { return }
         project!.noteEdits = edits
+        project!.timing = timing
         afterEdit(pitch: true, mix: false, coalesce: false)
     }
     func toggleBypassSelectedNotes() {
@@ -640,10 +665,10 @@ enum ImportProblem: LocalizedError, Equatable {
         }
     }
 
-    func importSeparateTracks(vocalURL: URL, backingURL: URL?) {
+    func importSeparateTracks(vocalURL: URL, backingURL: URL?, recordingName: String? = nil, guide: TimingGuide? = nil) {
         pendingImportURL = nil
         closeProject()
-        let name = Self.projectName(from: vocalURL)
+        let name = recordingName ?? Self.projectName(from: vocalURL)
         runJob(title: "正在读取人声和伴奏…", detail: vocalURL.lastPathComponent) { [weak self] jobID in
             guard let self else { return }
             let v = try await Self.offMainThrowing { () -> AudioData in
@@ -660,13 +685,17 @@ enum ImportProblem: LocalizedError, Equatable {
             try Task.checkCancellation()
             let mono = await Self.offMain { v.mono() }
             try await self.finishImport(name: name, vocal: AudioData(mono: mono, sampleRate: v.sampleRate), backing: b,
-                                        separated: false, sourceFile: vocalURL, jobID: jobID)
+                                        separated: false, sourceFile: recordingName == nil ? vocalURL : nil, jobID: jobID, guide: guide)
+            if recordingName != nil {
+                self.singing?.leave()
+                self.singing = nil
+            }
         }
     }
 
     /// 导入的后半段：建工程包 → 分析 → 调性/输入电平/音色匹配/默认预设 → 修音 → 装载。
     /// 工程包建好以后如果被取消或出错，删掉这个半成品（否则最近工程里会出现一个没套预设、没分析的工程）。
-    private func finishImport(name: String, vocal: AudioData, backing: AudioData?, separated: Bool, sourceFile: URL?, jobID: Int) async throws {
+    private func finishImport(name: String, vocal: AudioData, backing: AudioData?, separated: Bool, sourceFile: URL?, jobID: Int, guide: TimingGuide? = nil) async throws {
         setBusy(BusyState(title: "正在建立工程…", detail: name), job: jobID)
         let location = newProjectLocation(name: name)
         let initial = Project(name: location.deletingPathExtension().lastPathComponent, sampleRate: vocal.sampleRate,
@@ -684,14 +713,21 @@ enum ImportProblem: LocalizedError, Equatable {
             // 调性、输入电平、按这条录音的音色差异修正预设 EQ（见 ToneMatch），最后套默认预设
             let base = loaded.project
             let samples = loaded.vocal.channels.first ?? []
-            var project = await Self.offMain { () -> Project in
+            let preset = presets.first { $0.id == PresetLibrary.defaultPresetID } ?? PresetLibrary.defaultPreset
+            let project = await Self.offMain { () -> Project in
                 var p = base
+                if let guide {
+                    var timing = TimingSettings()
+                    timing.align(analysis, to: guide)
+                    p.timing = timing
+                }
                 p.applyAutoSettings(from: analysis)
                 p.measureToneMatch(vocal: samples, analysis: analysis)
+                preset.apply(to: &p)
+                p.balanceImportedTracks(vocal: samples, backing: loaded.backing, analysis: analysis)
                 return p
             }
             try Task.checkCancellation()
-            (presets.first { $0.id == PresetLibrary.defaultPresetID } ?? PresetLibrary.defaultPreset).apply(to: &project)
             var ready = loaded
             ready.project = project
             try await install(ready, analysis: analysis, jobID: jobID)
@@ -751,7 +787,7 @@ enum ImportProblem: LocalizedError, Equatable {
         let edits = safe.noteEdits
         let backingAudio = loaded.backing
         let prepared = await Self.offMain {
-            Self.prepare(vocal: vocal, tuned: nil, backing: backingAudio, sampleRate: sr, analysis: analysis, pitch: pitch, edits: edits)
+            Self.prepare(vocal: vocal, tuned: nil, backing: backingAudio, sampleRate: sr, analysis: analysis, pitch: pitch, edits: edits, timing: safe.timing)
         }
         try Task.checkCancellation()
         applyPrepared(prepared, project: loaded.project, url: loaded.url, analysis: analysis, vocal: vocal,
@@ -768,6 +804,7 @@ enum ImportProblem: LocalizedError, Equatable {
             if !s.isEmpty { edits[id] = s }
         }
         p.noteEdits = edits
+        p.timing = p.timing?.sanitized()
         return p
     }
 
@@ -777,7 +814,7 @@ enum ImportProblem: LocalizedError, Equatable {
         let sr = project.sampleRate > 0 ? project.sampleRate : 44100
         let safe = Self.sanitizedPitch(project)
         let prepared = Self.prepare(vocal: vocal, tuned: tuned, backing: backing, sampleRate: sr, analysis: analysis,
-                                    pitch: safe.pitch, edits: safe.noteEdits)
+                                    pitch: safe.pitch, edits: safe.noteEdits, timing: safe.timing)
         applyPrepared(prepared, project: project, url: nil, analysis: analysis, vocal: vocal, backing: backing, sampleRate: sr)
     }
 
@@ -793,11 +830,11 @@ enum ImportProblem: LocalizedError, Equatable {
     /// 后台准备：修音渲染、目标曲线、波形概览、播放缓冲。analysis 是按 440 切的（分析缓存就是这样存的）。
     nonisolated private static func prepare(vocal: [Float], tuned: [Float]?, backing: AudioData?, sampleRate sr: Double,
                                             analysis analysis440: VocalAnalysis, pitch: PitchCorrectionSettings,
-                                            edits: [Int: NoteEdit]) -> PreparedProject {
+                                            edits: [Int: NoteEdit], timing: TimingSettings?) -> PreparedProject {
         // 先和装载后的界面（applyPrepared → alignAnalysisToA4）一样把音符换到工程的 A4 基准上再渲染：
         // 手动目标音是按这个基准记的，否则 A4 ≠ 440 的工程重新打开后，手动改过的音会偏几十音分（导出也会错）
         let analysis = alignedAnalysis(analysis440, toA4: pitch.referenceA4)
-        var t = tuned ?? VocalTuner.render(vocal, sampleRate: sr, analysis: analysis, settings: pitch, edits: edits)
+        var t = tuned ?? VocalTuner.render(vocal, sampleRate: sr, analysis: analysis, settings: pitch, edits: edits, timing: timing)
         if t.count != vocal.count {
             t = t.count > vocal.count ? Array(t.prefix(vocal.count)) : t + [Float](repeating: 0, count: vocal.count - t.count)
         }
@@ -825,7 +862,8 @@ enum ImportProblem: LocalizedError, Equatable {
         alignAnalysisToA4()
         vocalOriginal = vocal
         vocalTuned = prepared.tuned
-        appliedTuneInput = TuneRenderInput(pitch: proj.pitch, edits: proj.noteEdits)
+        appliedTuneInput = TuneRenderInput(pitch: proj.pitch, edits: proj.noteEdits, timing: proj.timing)
+        timingMap = TimingMap(analysis: analysis, settings: proj.timing, duration: Double(vocal.count) / sr)
         backing = backingAudio
         vocalOverview = prepared.vocalOverview
         tunedOverview = prepared.tunedOverview
@@ -997,6 +1035,7 @@ enum ImportProblem: LocalizedError, Equatable {
         project = nil
         projectURL = nil
         analysis = nil
+        timingMap = TimingMap()
         vocalOriginal = []
         vocalTuned = []
         appliedTuneInput = nil
@@ -1041,7 +1080,7 @@ enum ImportProblem: LocalizedError, Equatable {
                 let original = self.vocalOriginal
                 let pitch = self.pitchSettings
                 let edits = self.noteEdits
-                vocal = await Self.offMain { VocalTuner.render(original, sampleRate: sr, analysis: analysis, settings: pitch, edits: edits) }
+                vocal = await Self.offMain { VocalTuner.render(original, sampleRate: sr, analysis: analysis, settings: pitch, edits: edits, timing: project.timing) }
                 try Task.checkCancellation()
             }
             self.setBusy(BusyState(title: "正在导出…", detail: "\(content.displayName) · \(format.displayName)", progress: 0,
@@ -1112,6 +1151,7 @@ enum ImportProblem: LocalizedError, Equatable {
 
     /// 退出前调用：停止播放并保存
     func prepareForQuit() {
+        singing?.shutdown()
         pause()
         // 停掉后台任务：取消会立刻结束分离子进程（否则退出后 Python 还会在后台跑好几分钟）
         jobTask?.cancel()
@@ -1398,7 +1438,7 @@ enum ImportProblem: LocalizedError, Equatable {
     private var currentSnapshot: EditSnapshot? {
         guard let p = project else { return nil }
         return EditSnapshot(pitch: p.pitch, noteEdits: p.noteEdits, mix: p.mix, presetID: p.presetID,
-                            toneMatchEnabled: p.toneMatch?.enabled, clips: p.clips)
+                            toneMatchEnabled: p.toneMatch?.enabled, clips: p.clips, timing: p.timing)
     }
 
     // MARK: 手势分组（一次拖动 = 一步撤销）
@@ -1457,6 +1497,7 @@ enum ImportProblem: LocalizedError, Equatable {
         guard project != nil else { return }
         project!.pitch = snap.pitch
         project!.noteEdits = snap.noteEdits
+        project!.timing = snap.timing
         project!.mix = snap.mix
         project!.presetID = snap.presetID
         if let tm = snap.toneMatchEnabled, project!.toneMatch != nil { project!.toneMatch!.enabled = tm }
@@ -1465,7 +1506,7 @@ enum ImportProblem: LocalizedError, Equatable {
         lastEditTime = .distantPast
         // 选中的音符可能已不存在，保留无妨；片段编号可能变了，取消选择
         if snap.clips != current.clips { clearTimelineSelection() }
-        afterEdit(pitch: snap.pitch != current.pitch || snap.noteEdits != current.noteEdits,
+        afterEdit(pitch: snap.pitch != current.pitch || snap.noteEdits != current.noteEdits || snap.timing != current.timing,
                   mix: snap.mix != current.mix, timeline: snap.clips != current.clips, recordUndo: false)
     }
 
@@ -1479,12 +1520,30 @@ enum ImportProblem: LocalizedError, Equatable {
         pitchSettings = p
     }
     func autoSetInputLevels() {
-        guard let analysis else { return }
-        let trim = Project.autoInputTrimDb(activeRMSDb: analysis.activeRMSDb)
-        var m = mixSettings
-        m.vocal.inputTrimDb = trim
-        m.backing.inputTrimDb = trim
-        mixSettings = m
+        guard busy == nil, let analysis, let current = project else { return }
+        var mix = current.mix
+        mix.vocal.inputTrimDb = Project.autoInputTrimDb(activeRMSDb: analysis.activeRMSDb)
+        guard let backing else {
+            mixSettings = mix
+            return
+        }
+        let voice = vocalOriginal
+        runJob(title: "正在平衡人声与伴奏…", detail: "对比演唱段的两轨响度") { [weak self, mix] _ in
+            let trim = await Self.offMain {
+                VocalBalance.backingTrimDb(vocal: voice, backing: backing, analysis: analysis, settings: mix)
+            }
+            try Task.checkCancellation()
+            guard let self, self.project?.mix == current.mix else { return }
+            guard let trim else {
+                self.showNotice("没有找到能同时听到歌声和伴奏的片段，已保留原来的音量。")
+                return
+            }
+            var next = mix
+            next.backing.inputTrimDb = trim
+            guard next != current.mix else { return }
+            self.project?.mix = next
+            self.afterEdit(pitch: false, mix: true, coalesce: false)
+        }
     }
 
     /// 输入电平：让歌唱段的平均电平约为 -20 dBFS（与导入时 Project.applyAutoSettings 用同一条规则）
@@ -1519,7 +1578,7 @@ enum ImportProblem: LocalizedError, Equatable {
         let edits = project.noteEdits
         Task { @MainActor [weak self] in
             let out = await Self.offMain { () -> (tuned: [Float], overview: WaveformOverview, store: SampleStore) in
-                var t = VocalTuner.render(samples, sampleRate: sr, analysis: analysis, settings: settings, edits: edits)
+                var t = VocalTuner.render(samples, sampleRate: sr, analysis: analysis, settings: settings, edits: edits, timing: project.timing)
                 if t.count != samples.count {
                     t = t.count > samples.count ? Array(t.prefix(samples.count)) : t + [Float](repeating: 0, count: samples.count - t.count)
                 }
@@ -1537,7 +1596,7 @@ enum ImportProblem: LocalizedError, Equatable {
                 self.tunedOverview = out.overview
                 self.playback.replaceTuned(out.store)
                 self.tuneAppliedID = id
-                self.appliedTuneInput = TuneRenderInput(pitch: settings, edits: edits)
+                self.appliedTuneInput = TuneRenderInput(pitch: settings, edits: edits, timing: project.timing)
                 self.isRenderingTune = false
             } else if !self.tuneDebouncePending {
                 self.startTuneRenderIfIdle()
@@ -1553,6 +1612,7 @@ enum ImportProblem: LocalizedError, Equatable {
     struct TuneRenderInput: Equatable {
         var pitch: PitchCorrectionSettings
         var edits: [Int: NoteEdit]
+        var timing: TimingSettings? = nil
     }
     /// 当前 vocalTuned 对应的渲染输入（没有工程时为 nil）
     @ObservationIgnored private(set) var appliedTuneInput: TuneRenderInput?
@@ -1761,6 +1821,105 @@ final class ProgressRelay: @unchecked Sendable {
         let h = handler
         DispatchQueue.main.async {
             MainActor.assumeIsolated { h(p) }
+        }
+    }
+}
+
+// MARK: 人声节奏
+extension AppState {
+    enum TimingHandle { case move, start, end }
+
+    var timing: TimingSettings { project?.timing ?? TimingSettings() }
+
+    func updateTiming(coalesce: Bool = false, _ change: (inout TimingSettings) -> Void) {
+        guard project != nil else { return }
+        var next = timing
+        change(&next)
+        guard next != timing, next.strength.isFinite else { return }
+        next.strength = min(1, max(0, next.strength))
+        project?.timing = next
+        afterEdit(pitch: true, mix: false, coalesce: coalesce)
+    }
+
+    func noteTime(_ note: Note) -> TimingEdit {
+        let hop = analysis?.track.frameDuration ?? 0
+        return TimingEdit(start: timingMap.target(Double(note.startFrame) * hop),
+                          end: timingMap.target(min(recordingDuration, Double(note.endFrame) * hop)))
+    }
+
+    func selectedTimes() -> [Int: TimingEdit] {
+        var positions = [Int: TimingEdit]()
+        for n in analysis?.notes ?? [] where selectedNoteIDs.contains(n.id) { positions[n.id] = noteTime(n) }
+        return positions
+    }
+
+    func adjustTiming(_ initial: [Int: TimingEdit], by seconds: Double, handle: TimingHandle, coalesce: Bool = false) {
+        guard !initial.isEmpty, seconds.isFinite, recordingDuration > 0 else { return }
+        var lower = -recordingDuration, upper = recordingDuration
+        for pos in initial.values {
+            let room = max(0, pos.end - pos.start - 0.035)
+            lower = max(lower, handle == .end ? -room : -pos.start)
+            upper = min(upper, handle == .start ? room : recordingDuration - pos.end)
+        }
+        let delta = min(upper, max(lower, seconds))
+        updateTiming(coalesce: coalesce) { next in
+            next.enabled = true
+            for (id, original) in initial {
+                var edit = original
+                if handle != .end { edit.start += delta }
+                if handle != .start { edit.end += delta }
+                next.manual[id] = edit
+            }
+        }
+    }
+
+    func resetTiming(selectedOnly: Bool) {
+        updateTiming { next in
+            if selectedOnly { for id in selectedNoteIDs { next.manual.removeValue(forKey: id) } }
+            else { next.manual.removeAll() }
+        }
+    }
+
+    func useTimingGuide(_ guide: TimingGuide) {
+        guard let analysis else { return }
+        var updated = timing
+        updated.align(analysis, to: guide)
+        guard !updated.matches.isEmpty else {
+            showNotice("没有匹配到可靠的音符，请检查前奏和版本。")
+            return
+        }
+        updateTiming { $0 = updated }
+    }
+
+    func chooseTimingGuide(separate: Bool) {
+        guard let file = Self.chooseAudioFile(title: separate ? "选择同版原曲" : "选择参考人声",
+            message: "请选择和伴奏从同一时间开始的版本。参考只用于分析，不会混入成品。") else { return }
+        importTimingGuide(file, separate: separate)
+    }
+
+    func importTimingGuide(_ url: URL, separate: Bool) {
+        guard analysis != nil, busy == nil else { return }
+        let token = loadToken
+        runJob(title: separate ? "正在分离参考人声…" : "正在分析参考人声…",
+               detail: url.lastPathComponent, cancellable: true) { [weak self] job in
+            guard let self else { return }
+            var voice = try await Self.offMainThrowing { try StudioAudio.load(url) }
+            try Task.checkCancellation()
+            if separate {
+                guard let runtime = await Self.offMain({ SeparationEngine.locateRuntime() }) else {
+                    throw SeparationError.runtimeNotFound
+                }
+                let relay = self.progressRelay(job: job)
+                voice = try await SeparationEngine.separate(voice, runtime: runtime, quality: .best) { relay.report($0) }.vocals
+            }
+            try Task.checkCancellation()
+            self.setBusy(BusyState(title: "正在匹配音符与时长…", detail: "保留手动调整的音符", cancellable: true), job: job)
+            let guide = await Self.offMain { [voice] in
+                TimingReference.analyze(voice, name: url.deletingPathExtension().lastPathComponent)
+            }
+            try Task.checkCancellation()
+            guard self.loadToken == token else { return }
+            self.useTimingGuide(guide)
         }
     }
 }

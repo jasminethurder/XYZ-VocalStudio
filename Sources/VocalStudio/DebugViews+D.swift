@@ -21,6 +21,52 @@ import UpdateKit
 extension DebugViews {
     static var d: [String: DebugViewEntry] {
         [
+            "sing-library": DebugViewEntry(prepare: { $0.openSingingRoom() },
+                make: { AnyView(ContentView(state: $0)) }),
+            "sing-local": DebugViewEntry(prepare: { s in
+                s.openSingingRoom()
+                s.singing?.shelf = .library
+            }, make: { AnyView(ContentView(state: $0)) }),
+            "sing-ai": DebugViewEntry(prepare: { s in
+                s.openSingingRoom()
+                if let query = SnapshotRunner.value("--query", CommandLine.arguments) {
+                    s.singing?.query = query
+                    s.singing?.backingMode = .harmony
+                    s.singing?.search(extract: true)
+                }
+            }, make: { AnyView(ContentView(state: $0)) }),
+            "sing-search": DebugViewEntry(prepare: { s in
+                s.openSingingRoom()
+                if let query = SnapshotRunner.value("--query", CommandLine.arguments) {
+                    s.singing?.query = query
+                    s.singing?.searchOriginals = false
+                    s.singing?.search()
+                }
+            }, make: { AnyView(ContentView(state: $0)) }),
+            "sing-compare": DebugViewEntry(prepare: { s in
+                s.openSingingRoom()
+                guard let room = s.singing, let item = room.local.first else { return }
+                room.draft = item.draft
+                room.lyrics = SongLyrics(item.lrc)
+                room.waveform = item.waveform
+                room.position = min(item.duration, 110)
+            }, make: { AnyView(ContentView(state: $0)) }),
+            "sing-stage": DebugViewEntry(prepare: { s in
+                s.openSingingRoom()
+                let lrc = """
+                [00:02.00]路灯亮起的时候
+                [00:06.00]风吹开窗边的信
+                [00:10.00]小船停在远方
+                [00:14.00]我把这首歌唱给你听
+                [00:18.00]等明天的第一束光
+                [00:22.00]落在你的肩膀
+                [00:26.00]列车经过了山岗
+                """
+                s.singing?.draft = RecordingDraft(title: "窗边的信", duration: 198, versions: 2, selected: 2, lrc: lrc)
+                s.singing?.lyrics = SongLyrics(lrc)
+                s.singing?.position = 15.8
+                s.singing?.waveform = s.singing?.local.first?.waveform ?? []
+            }, make: { AnyView(ContentView(state: $0)) }),
             "main": DebugViewEntry(make: { AnyView(ContentView(state: $0)) }),
             "welcome": DebugViewEntry(prepare: { $0.closeProject() }, make: { AnyView(ContentView(state: $0)) }),
             "main-demo": DebugViewEntry(prepare: { DemoProject.ensure($0) }, make: { AnyView(ContentView(state: $0)) }),

@@ -8,7 +8,16 @@ public enum VocalTuner {
     static let minimumCorrection = 0.005
 
     public static func render(_ samples: [Float], sampleRate: Double, analysis: VocalAnalysis,
-                              settings: PitchCorrectionSettings, edits: [Int: NoteEdit]) -> [Float] {
+                              settings: PitchCorrectionSettings, edits: [Int: NoteEdit],
+                              timing: TimingSettings? = nil) -> [Float] {
+        let tuned = tunePitch(samples, sampleRate: sampleRate, analysis: analysis, settings: settings, edits: edits)
+        guard let timing, timing.enabled, sampleRate.isFinite, sampleRate > 0 else { return tuned }
+        let map = TimingMap(analysis: analysis, settings: timing, duration: Double(tuned.count) / sampleRate)
+        return TimingRenderer.render(tuned, sampleRate: sampleRate, map: map)
+    }
+
+    private static func tunePitch(_ samples: [Float], sampleRate: Double, analysis: VocalAnalysis,
+                                  settings: PitchCorrectionSettings, edits: [Int: NoteEdit]) -> [Float] {
         let breathed = BreathDetector.apply(samples, sampleRate: sampleRate, breaths: analysis.breaths,
                                             reductionDb: settings.breathReductionDb)
         guard settings.enabled, !samples.isEmpty else { return breathed }

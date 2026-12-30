@@ -12,7 +12,9 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             Group {
-                if state.hasProject {
+                if let room = state.singing {
+                    SingingView(state: state, room: room)
+                } else if state.hasProject {
                     MainEditorView(state: state)
                 } else {
                     WelcomeView(state: state, dropTargeted: dropTargeted)
@@ -67,6 +69,15 @@ struct ContentView: View {
     private func handleDrop(_ urls: [URL]) -> Bool {
         guard let url = urls.first(where: { $0.isFileURL }) else { return false }
         guard state.busy == nil else { return false }
+        if let room = state.singing {
+            guard room.idle else { return false }
+            if room.draft == nil, AppState.isAudioURL(url) {
+                room.load(file: url)
+            } else if room.draft != nil, ["lrc", "txt"].contains(url.pathExtension.lowercased()) {
+                room.importLyrics(url)
+            } else { return false }
+            return true
+        }
         if AppState.isProjectURL(url) || AppState.isAudioURL(url) {
             state.openURL(url)
             return true
@@ -223,17 +234,17 @@ struct CenterSwitcherBar: View {
             HStack(spacing: 10) {
                 if let a = state.analysis {
                     if !state.pitchSettings.enabled {
-                        Text("修音已关闭").foregroundStyle(.orange)
+                        Text("音准修正已关闭").foregroundStyle(.orange)
                     }
                     if !state.selectedNoteIDs.isEmpty {
-                        Text("已选 \(state.selectedNoteIDs.count) 个 · ↑↓ 移半音 · ⌥↑↓ 微调 · ⌫ 恢复自动")
+                        Text("已选 \(state.selectedNoteIDs.count) 个 · ↑↓ 移半音 · ⌥←→ 移拍 · ⌫ 恢复自动")
                             .foregroundStyle(Color.vocalAccent)
                     } else {
                         let edits = state.noteEdits.values
                         let moved = edits.filter { !$0.bypass && !$0.isEmpty }.count
                         let skipped = edits.filter(\.bypass).count
                         Text("\(a.notes.count) 个音符" + (moved > 0 ? " · 手动改过 \(moved) 个" : "") + (skipped > 0 ? " · 不修 \(skipped) 个" : ""))
-                        Text("点音块选中，上下拖动改音高，双击恢复自动")
+                        Text("上下改音高 · 左右调节奏 · 拖边缘改音长")
                             .foregroundStyle(.tertiary)
                     }
                 }

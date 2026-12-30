@@ -118,12 +118,13 @@ enum PipelineCommands {
         project.measureToneMatch(vocal: vocal, analysis: analysis)
         if args.has("no-tone-match") { project.toneMatch?.enabled = false }
         preset.apply(to: &project)
+        project.balanceImportedTracks(vocal: vocal, backing: backing, analysis: analysis)
 
         let tuned: [Float]
-        if args.has("no-tune") || !project.pitch.enabled {
+        if args.has("no-tune") || (!project.pitch.enabled && project.timing?.enabled != true) {
             tuned = vocal
         } else {
-            tuned = VocalTuner.render(vocal, sampleRate: sr, analysis: analysis, settings: project.pitch, edits: project.noteEdits)
+            tuned = VocalTuner.render(vocal, sampleRate: sr, analysis: analysis, settings: project.pitch, edits: project.noteEdits, timing: project.timing)
         }
         let t3 = now()
         let edited = TimelineEdit.apply(vocal: tuned, backing: backing, clips: clips, sampleRate: sr)
@@ -210,8 +211,8 @@ enum PipelineCommands {
         try ProjectPackage.save(project, to: pkgURL)
 
         // 5. 修音
-        let tuned = project.pitch.enabled
-            ? VocalTuner.render(vocal, sampleRate: sr, analysis: analysis, settings: project.pitch, edits: project.noteEdits)
+        let tuned = project.pitch.enabled || project.timing?.enabled == true
+            ? VocalTuner.render(vocal, sampleRate: sr, analysis: analysis, settings: project.pitch, edits: project.noteEdits, timing: project.timing)
             : vocal
         let t5 = now()
 
@@ -257,6 +258,9 @@ enum PipelineCommands {
         if args.has("no-tone-match") { project.toneMatch?.enabled = false }
         if let t = try args.double("trim") { project.mix.vocal.inputTrimDb = t; project.mix.backing.inputTrimDb = t }
         preset.apply(to: &project)
+        if args.options["trim"] == nil {
+            project.balanceImportedTracks(vocal: vocal, backing: backing, analysis: analysis)
+        }
         var settings = project.mix
         settings.master.limiterEnabled = false
 

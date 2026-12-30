@@ -198,7 +198,7 @@ public enum SeparationEngine {
         return max(1, ProcessInfo.processInfo.activeProcessorCount / 2)
     }
 
-    private static func runPython(runtime: SeparationRuntime, script: URL, workDir: URL, arguments: [String],
+    static func runPython(runtime: SeparationRuntime, script: URL, workDir: URL, arguments: [String],
                                   progress: @escaping @Sendable (Double) -> Void,
                                   log: (@Sendable (String) -> Void)?) async throws {
         let process = Process()

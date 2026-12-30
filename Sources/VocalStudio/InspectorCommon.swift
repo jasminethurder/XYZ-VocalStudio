@@ -54,7 +54,7 @@ struct InspectorPageHeader: View {
 
     static func text(for tab: InspectorTab) -> String {
         switch tab {
-        case .pitch: return "把唱偏的音拉准，同时保留颤音、滑音和自然的起音收尾。"
+        case .pitch: return "调整人声的节奏和音准。绿色虚线表示参考人声。"
         case .tone: return "调人声的明暗、厚薄和颗粒感：先按录音匹配音色、切掉低频杂音，再用均衡修形，最后加点质感。"
         case .dynamics: return "管音量的起伏：不唱时压低底噪，轻声抬一点、太响压一点，再收掉齿音和刺耳的高音。"
         case .space: return "给人声加空间：近场房间让它不发干，主混响和延迟营造余音；“唱歌时避让”能让唱的时候湿声收一点，不糊字。"

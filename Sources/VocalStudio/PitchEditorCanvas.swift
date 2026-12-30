@@ -81,12 +81,14 @@ enum PitchEditorLayout {
         let settings = state.pitchSettings
         let edits = state.noteEdits
         let selected = state.selectedNoteIDs
+        let timing = state.timing
+        let map = state.timingMap
         let t0 = g.startTime, t1 = g.endTime
         var out: [PitchEditorNoteItem] = []
         out.reserveCapacity(64)
         for note in analysis.notes {
-            let s = Double(note.startFrame) * hop
-            let e = Double(note.endFrame) * hop
+            let s = map.target(Double(note.startFrame) * hop)
+            let e = map.target(Double(note.endFrame) * hop)
             if e < t0 { continue }
             if s > t1 { break }
             let edit = edits[note.id]
@@ -106,6 +108,7 @@ enum PitchEditorLayout {
                 if edit?.targetMidi != nil { kind = .manual }
             }
             if preview[note.id] == nil && (edit?.bypass == true || !settings.enabled) { kind = .bypass }
+            if timing.enabled && timing.manual[note.id] != nil { kind = .manual }
             let rect = g.noteRect(start: s, end: e, center: center, heightSemitones: blockHeight)
             var ghost: CGRect? = nil
             if abs(center - note.detectedMidi) > 0.05 {
@@ -149,15 +152,37 @@ struct PitchEditorContentLayer: View, Equatable {
         let analysis = state.analysis
         let curve = state.correctedCurve
         let settings = state.pitchSettings
+        let timing = state.timing
+        let map = state.timingMap
         let items = PitchEditorLayout.items(state: state, geometry: g, preview: preview)
         let palette = PitchEditorPalette(dark ? .dark : .light)
         return Canvas(opaque: true, rendersAsynchronously: false) { ctx, _ in
             PitchEditorRenderer.drawBackground(ctx, g: g, key: settings.key, palette: palette)
             guard let analysis else { return }
+            if timing.showGuide, let guide = timing.guide {
+                let offset = 12 * log2(440 / settings.referenceA4)
+                let lines = PitchEditorMath.curveSegments(count: guide.cents.count, hopSeconds: guide.step, geometry: g,
+                                                           minFrames: 2) { i in
+                    let c = guide.cents[i]
+                    return (1...15000).contains(c) ? Double(c) / 100 + offset : .nan
+                }
+                let color = palette.dark ? Color.mint : Color(red: 0, green: 0.5, blue: 0.43)
+                ctx.stroke(PitchEditorRenderer.polyline(lines), with: .color(color.opacity(0.75)),
+                           style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 3]))
+            }
             PitchEditorRenderer.drawNotes(ctx, items: items, palette: palette)
             PitchEditorRenderer.drawCurves(ctx, g: g, track: analysis.track, corrected: curve,
-                                           a4: settings.referenceA4, enabled: settings.enabled, palette: palette)
+                                           a4: settings.referenceA4, enabled: settings.enabled, palette: palette, map: map)
             PitchEditorRenderer.drawLabels(ctx, items: items, palette: palette)
+            if timing.enabled {
+                for item in items where item.selected && item.rect.width >= 16 {
+                    let rect = item.rect
+                    for x in [rect.minX + 2, rect.maxX - 4] {
+                        let r = CGRect(x: x, y: rect.minY + 2, width: 2, height: max(3, rect.height - 4))
+                        ctx.fill(Path(roundedRect: r, cornerRadius: 1), with: .color(palette.selectedStroke))
+                    }
+                }
+            }
         }
     }
 }
@@ -285,7 +310,7 @@ enum PitchEditorRenderer {
 
     /// 原始曲线（灰、细）和修音后曲线（强调色）
     static func drawCurves(_ ctx: GraphicsContext, g: PitchEditorGeometry, track: PitchTrack, corrected: [Float],
-                           a4: Double, enabled: Bool, palette: PitchEditorPalette) {
+                           a4: Double, enabled: Bool, palette: PitchEditorPalette, map: TimingMap = TimingMap()) {
         let hop = track.frameDuration
         let freqs = track.frequencies
         let original = PitchEditorMath.curveSegments(count: freqs.count, hopSeconds: hop, geometry: g) { i in
@@ -296,8 +321,9 @@ enum PitchEditorRenderer {
         let zoomedOut = g.pixelsPerSecond < 40
         ctx.stroke(polyline(original), with: .color(palette.originalCurve),
                    style: StrokeStyle(lineWidth: zoomedOut ? 0.8 : 1, lineCap: .round, lineJoin: .round))
-        guard enabled, !corrected.isEmpty else { return }
-        let fixed = PitchEditorMath.curveSegments(values: corrected, hopSeconds: hop, geometry: g)
+        guard enabled || !map.isIdentity, !corrected.isEmpty else { return }
+        let fixed = PitchEditorMath.curveSegments(count: corrected.count, hopSeconds: hop, geometry: g,
+                                                  sourceTime: map.source, displayTime: map.target) { Double(corrected[$0]) }
         ctx.stroke(polyline(fixed), with: .color(palette.correctedCurve),
                    style: StrokeStyle(lineWidth: zoomedOut ? 1.1 : 1.6, lineCap: .round, lineJoin: .round))
     }

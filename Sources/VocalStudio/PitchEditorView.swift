@@ -142,8 +142,8 @@ struct PitchEditorView: View {
             if !state.pitchSettings.enabled {
                 HStack(spacing: 6) {
                     Image(systemName: "pause.circle")
-                    Text("修音已关闭，音块显示的是原始音高")
-                    Button("打开修音") { state.pitchSettings.enabled = true }
+                    Text("音准修正已关闭")
+                    Button("打开音准修正") { state.pitchSettings.enabled = true }
                         .buttonStyle(.link)
                 }
                 .font(.system(size: 11))
@@ -178,7 +178,7 @@ struct PitchEditorView: View {
                 Text("分析完成后，这里会显示每个音的音高。").font(.system(size: 12)).foregroundStyle(.secondary)
             } else {
                 Text("还没有音高数据").font(.system(size: 15, weight: .medium))
-                Text("导入一段人声录音后，这里会把每个音画成一个小方块，\n直接上下拖动就能修音。")
+                Text("导入一段人声录音后，这里会把每个音画成一个小方块，\n上下拖动改音高，左右拖动改节奏。")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -215,12 +215,14 @@ struct PitchEditorView: View {
         let items = PitchEditorLayout.items(state: state, geometry: g)
         let hit = PitchEditorMath.hitTest(p, candidates: PitchEditorLayout.candidates(items))
         if hit != hoverNoteID { hoverNoteID = hit }
-        let onNote = hit != nil
-        if onNote != hoverOnNote {
-            hoverOnNote = onNote
-            (onNote ? NSCursor.resizeUpDown : NSCursor.arrow).set()
-        } else if onNote {
-            NSCursor.resizeUpDown.set()
+        if let hit, let item = items.first(where: { $0.id == hit }) {
+            hoverOnNote = true
+            if !state.timing.enabled { NSCursor.resizeUpDown.set() }
+            else if Self.timingHandle(at: p, in: item.rect) == .move { NSCursor.openHand.set() }
+            else { NSCursor.resizeLeftRight.set() }
+        } else if hoverOnNote {
+            hoverOnNote = false
+            NSCursor.arrow.set()
         }
     }
 
@@ -233,7 +235,7 @@ struct PitchEditorView: View {
         else { return nil }
         guard let note = analysis.notes.first(where: { $0.id == id }) else { return nil }
         let g = geometry(size)
-        let hop = analysis.track.frameDuration
+        let time = state.noteTime(note)
         let center: Double
         if let t = drag.preview[id] {
             var e = state.noteEdit(for: id)
@@ -243,8 +245,13 @@ struct PitchEditorView: View {
         } else {
             center = state.correctedCenter(of: note)
         }
-        let rect = g.noteRect(start: Double(note.startFrame) * hop, end: Double(note.endFrame) * hop, center: center,
+        let rect = g.noteRect(start: time.start, end: time.end, center: center,
                               heightSemitones: PitchEditorLayout.blockHeight)
+        if drag.horizontal, let initial = drag.times[id] {
+            let delta = drag.handle == .end ? time.end - initial.end : time.start - initial.start
+            return PitchEditorBadge(original: String(format: "%+.0f ms", delta * 1000),
+                                    corrected: String(format: "长 %.0f ms", (time.end - time.start) * 1000), anchor: rect)
+        }
         let bypass = drag.preview[id] == nil && (state.noteEdit(for: id).bypass || !state.pitchSettings.enabled)
         return PitchEditorBadge(original: PitchInspectorSelection.pitchText(note.detectedMidi),
                                 corrected: bypass ? "不修" : PitchInspectorSelection.pitchText(center),
@@ -252,6 +259,14 @@ struct PitchEditorView: View {
     }
 
     // MARK: - 鼠标拖动
+
+    static func timingHandle(at point: CGPoint, in rect: CGRect) -> AppState.TimingHandle {
+        guard rect.width >= 16 else { return .move }
+        let edge = min(7, rect.width / 4)
+        if point.x <= rect.minX + edge { return .start }
+        if point.x >= rect.maxX - edge { return .end }
+        return .move
+    }
 
     private func dragChanged(_ v: DragGesture.Value, size: CGSize) {
         let g = geometry(size)
@@ -261,7 +276,17 @@ struct PitchEditorView: View {
         switch drag.mode {
         case .note:
             let dy = v.location.y - v.startLocation.y
-            if !drag.moved && abs(dy) < 3 { return }
+            let dx = v.translation.width
+            if !drag.moved {
+                guard max(abs(dx), abs(dy)) >= 3 else { return }
+                drag.horizontal = state.timing.enabled && abs(dx) > abs(dy)
+                guard drag.horizontal || abs(dy) >= 3 else { return }
+                drag.moved = true
+            }
+            if drag.horizontal {
+                state.adjustTiming(drag.times, by: Double(dx) / g.pixelsPerSecond, handle: drag.handle)
+                return
+            }
             guard g.pixelsPerSemitone > 0, dy.isFinite else { return }
             drag.moved = true
             let delta = -Double(dy) / g.pixelsPerSemitone
@@ -311,6 +336,10 @@ struct PitchEditorView: View {
             }
             if sel != state.selectedNoteIDs { state.selectedNoteIDs = sel }
             d.mode = .note
+            if let item = items.first(where: { $0.id == id }) {
+                d.handle = Self.timingHandle(at: p, in: item.rect)
+            }
+            d.times = state.selectedTimes()
             d.modifiers = mods.contains(.command) || mods.contains(.shift)
             // 一次拖动（可能改了很多音、很多次）= 一步撤销
             state.beginEditGesture()
@@ -378,7 +407,9 @@ struct PitchEditorView: View {
             return .handled
         case .leftArrow, .rightArrow:
             guard !mods.contains(.command) else { return .ignored }
-            selectNeighbor(forward: press.key == .rightArrow, extend: mods.contains(.shift))
+            if mods.contains(.option), !state.selectedNoteIDs.isEmpty, state.timing.enabled {
+                state.adjustTiming(state.selectedTimes(), by: press.key == .rightArrow ? 0.01 : -0.01, handle: .move)
+            } else { selectNeighbor(forward: press.key == .rightArrow, extend: mods.contains(.shift)) }
             return .handled
         case .delete, .deleteForward, KeyEquivalent("\u{7F}"), KeyEquivalent("\u{8}"):
             guard !state.selectedNoteIDs.isEmpty else { return .ignored }
@@ -404,9 +435,8 @@ struct PitchEditorView: View {
         let sel = state.selectedNoteIDs
         let idx: Int
         if sel.isEmpty {
-            let hop = state.analysis!.track.frameDuration
             let mid = state.visibleStart + state.visibleDuration * 0.1
-            idx = notes.firstIndex { Double($0.startFrame) * hop >= mid } ?? 0
+            idx = notes.firstIndex { state.noteTime($0).start >= mid } ?? 0
         } else {
             let positions = notes.indices.filter { sel.contains(notes[$0].id) }
             let base = forward ? (positions.max() ?? 0) : (positions.min() ?? 0)
@@ -415,8 +445,8 @@ struct PitchEditorView: View {
         let n = notes[idx]
         state.selectedNoteIDs = extend ? sel.union([n.id]) : [n.id]
         // 滚动到可见
-        let hop = state.analysis!.track.frameDuration
-        let s = Double(n.startFrame) * hop, e = Double(n.endFrame) * hop
+        let time = state.noteTime(n)
+        let s = time.start, e = time.end
         if s < state.visibleStart || e > state.visibleStart + state.visibleDuration {
             let r = PitchEditorMath.clampTimeRange(start: s - state.visibleDuration * 0.3, duration: state.visibleDuration, total: totalDuration)
             state.visibleStart = r.start
@@ -545,6 +575,9 @@ struct PitchEditorDragState {
     var wasSelected = false
     var modifiers = false
     var toggle = false
+    var horizontal = false
+    var handle = AppState.TimingHandle.move
+    var times: [Int: TimingEdit] = [:]
     var startTargets: [Int: Double] = [:]
     var displayed: [Int: Double] = [:]
     var preview: [Int: Double] = [:]

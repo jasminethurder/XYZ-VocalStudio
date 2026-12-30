@@ -11,6 +11,7 @@ struct InspectorMixPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             presetLine
+            if hasBacking { balanceControls }
             vocalSection
             backingSection
             masterSection
@@ -43,6 +44,32 @@ struct InspectorMixPage: View {
         .help("在顶部工具栏的预设菜单里可以换预设，或把现在的设置存为自己的预设。")
     }
 
+    private var balanceControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Button { state.autoSetInputLevels() } label: {
+                    Label("一键平衡", systemImage: "slider.horizontal.3")
+                }
+                .buttonStyle(AccentButtonStyle(height: 30, horizontalPadding: 12))
+                .help("按演唱段重新匹配两轨输入电平，保留音量推子和效果设置。可以撤销。")
+                Spacer(minLength: 2)
+                Button("伴奏 −2 dB") { adjustBacking(-2) }
+                    .disabled(state.mixSettings.backing.volumeDb <= -60)
+                Button("＋2 dB") { adjustBacking(2) }
+                    .disabled(state.mixSettings.backing.volumeDb >= 12)
+                    .accessibilityLabel("伴奏提高 2 分贝")
+            }.controlSize(.small)
+            HintText("人声偏小先点一键平衡，再微调伴奏。")
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.vocalAccent.opacity(0.07)))
+    }
+
+    private func adjustBacking(_ amount: Double) {
+        let current = state.mixSettings.backing.volumeDb
+        state.mixSettings.backing.volumeDb = max(-60, min(12, current + amount))
+    }
+
     // MARK: 人声
 
     private var vocalSection: some View {
@@ -56,12 +83,10 @@ struct InspectorMixPage: View {
             ParamSlider(title: "输入电平", value: $state.mixSettings.vocal.inputTrimDb, range: -30...30,
                         unit: " dB", decimals: 1,
                         help: "进入效果器之前的电平。导入时已自动设定，让歌唱段平均约 −20 dBFS，压缩、齿音等阈值才对得上。一般不用动。")
-            HStack(spacing: 6) {
-                HintText("导入时已自动设定，一般不用改。")
-                Spacer(minLength: 4)
+            if !hasBacking {
                 Button("重新自动设定") { state.autoSetInputLevels() }
                     .controlSize(.small)
-                    .help("按歌唱段的平均电平重新计算人声和伴奏的输入电平")
+                    .help("按歌唱段的平均电平重新计算人声输入电平")
             }
         }
     }
@@ -78,7 +103,7 @@ struct InspectorMixPage: View {
                             help: "伴奏整体的大小。人声听不清时，先试着把伴奏降 1–2 dB。")
                 ParamSlider(title: "输入电平", value: $state.mixSettings.backing.inputTrimDb, range: -30...30,
                             unit: " dB", decimals: 1,
-                            help: "导入时已自动设定（和人声用同一个值，保持原录音里人声和伴奏的比例）。一般不用动。")
+                            help: "独立双轨按歌声出现时的响度匹配。点“一键平衡”可按当前效果重新计算。")
                 InspectorSubHeading("唱歌时让位")
                 InspectorToggleRow(title: "自动让位", isOn: $state.mixSettings.backing.duckingEnabled,
                                    help: "你唱的时候伴奏自动让出一点，停下来就恢复。只作用在伴奏的中间部分，左右的宽度不受影响。")

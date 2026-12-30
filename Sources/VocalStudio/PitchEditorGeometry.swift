@@ -271,11 +271,13 @@ enum PitchEditorMath {
 
     /// 同上，按帧取值（返回 .nan 或 ≤0 表示无声）
     static func curveSegments(count n: Int, hopSeconds: Double, geometry g: PitchEditorGeometry,
-                              maxJump: Double = 2, minFrames: Int = 3, value: (Int) -> Double) -> [[CGPoint]] {
+                              maxJump: Double = 2, minFrames: Int = 3,
+                              sourceTime: (Double) -> Double = { $0 }, displayTime: (Double) -> Double = { $0 },
+                              value: (Int) -> Double) -> [[CGPoint]] {
         guard n > 0, hopSeconds.isFinite, hopSeconds > 1e-7, g.size.width > 0 else { return [] }
         // 先在浮点里夹到 [-1, n]，再转整数（时间很大/帧很短时直接 Int(...) 会溢出崩溃）
-        let fFirst = min(max(floor(g.startTime / hopSeconds) - 1, -1), Double(n))
-        let fLast = min(max(ceil(g.endTime / hopSeconds) + 1, -1), Double(n))
+        let fFirst = min(max(floor(sourceTime(g.startTime) / hopSeconds) - 1, -1), Double(n))
+        let fLast = min(max(ceil(sourceTime(g.endTime) / hopSeconds) + 1, -1), Double(n))
         let first = max(0, Int(fFirst))
         let last = min(n - 1, Int(fLast))
         guard last >= first else { return [] }
@@ -299,7 +301,7 @@ enum PitchEditorMath {
                 let voiced = v.isFinite && v > 0
                 if voiced {
                     if !prevVoiced || abs(v - prev) > maxJump { flush() }
-                    current.append(CGPoint(x: g.x(time: Double(i) * hopSeconds), y: g.y(midi: v)))
+                    current.append(CGPoint(x: g.x(time: displayTime(Double(i) * hopSeconds)), y: g.y(midi: v)))
                     segFrames += 1
                     prev = v
                 }
@@ -331,7 +333,7 @@ enum PitchEditorMath {
 
         var prevVoiced = false
         for i in first...last {
-            let col = Int(min(max(floor(Double(g.x(time: Double(i) * hopSeconds))), -1e9), 1e9))
+            let col = Int(min(max(floor(Double(g.x(time: displayTime(Double(i) * hopSeconds)))), -1e9), 1e9))
             if col != bucket { emit(); bucket = col }
             let v = value(i)
             let voiced = v.isFinite && v > 0

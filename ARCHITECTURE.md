@@ -7,12 +7,29 @@
 
 ## 总原则
 
-- 纯 Swift Package，`swift-tools-version:5.9`，Swift 5 语言模式，macOS 14+，只用 Apple 自带框架（Foundation、Accelerate、AVFoundation、SwiftUI、AppKit、os）。**不加任何第三方依赖，不联网，不下载任何东西。**
+- 纯 Swift Package，`swift-tools-version:5.9`，Swift 5 语言模式，macOS 14+，只用 Apple 自带框架（Foundation、Accelerate、AVFoundation、SwiftUI、AppKit、os）。**不加第三方框架依赖。** 音频处理在本机完成。在线曲库和歌词查询由用户点歌或搜索触发，另有 GitHub 更新检查。
 - 公开 API 以 `Sources/` 里现有骨架的签名为准。**不要修改已有的公开签名**（可以新增类型/方法/参数带默认值的重载）。确实需要改时，在最终报告里写明原因，不要擅自改别人负责的文件。
 - **只编辑自己负责的文件**（见下表），可以在自己的目录里新增文件。测试放在对应的 `Tests/<Target>Tests/` 下，文件名带自己的前缀（如 `A1_LoudnessTests.swift`），不要动 `Placeholder.swift`。
 - 实时安全（VocalDSP 里所有 `process`/`update` 以及 MixEngine）：音频线程上不分配内存（不创建数组、不 append、不捕获闭包、不用 String）、不加阻塞锁（只用 `OSAllocatedUnfairLock.withLockIfAvailable` 这种 tryLock）、不打日志、不抛错。缓冲区在 init 里按 `maxBlockSize` 预分配（`UnsafeMutablePointer`），类用 `final`。参数变化要平滑（增益用一阶平滑，滤波器换系数保留状态），不能爆音。
 - 数值：内部用 Float 处理样本，滤波器状态和系数计算可用 Double。任何输出都不能出现 NaN/Inf（在测试里检查）。
 - 中文注释即可；用户可见字符串全中文。
+
+## 录音室（2.1）
+
+- `SingingRoom` 管理曲库、试听、录音和保存状态。录音室与混音工程互斥。录音期间不会被文件拖入、外部打开、应用更新打断。
+- `SongLibrary` 合并网易云音乐与伴奏之家的曲目，按来源和 ID 去重。BackingCatalog 仅解析公开搜索表格和网页试听播放器，限定域名和路径。仅跟随白名单 HTTPS 跳转。伴奏先检查时长并转为 48 kHz 双声道 WAV，再开始录音。网络异常不影响本地录音。
+- `SongLyrics` 解析逐行和增强 LRC。歌词偏移只影响显示和点击跳转。补录区间对应原始伴奏时间轴。
+- `StudioInput` 通过仅启用输入总线的 AUHAL 绑定麦克风。独立的播放引擎绑定耳机，不打开 inputNode，也不修改全局默认设备。干声使用 host time 对齐播放时间。试音只保留电平，录音使用预分配缓冲，耳返经限长环形缓冲和独立混响输出。
+- `LocalBacking` 用临时目录原子提交 backing.wav 和 info.json，存放来源、模式、波形与歌词校时。按在线音源 ID 或本地 PCM 指纹配对，切换只替换未录音的工作副本。
+- `SeparationEngine.karaoke` 在本机用 KARA 2 处理 44.1 kHz 双声道音频，正反相预测、分块加窗重叠后转回原始帧数。首次使用只获取模型及执行库，校验固定 SHA-256 后再加载。纯伴奏仍用 Demucs 高质量模式。
+- `RecordingDraft` 用 recording.json、backing.wav、可选的 shifted.wav 和各版 take-N.wav 记录可恢复草稿。完成后走 `AppState.importSeparateTracks`，工程自带双轨音频，不依赖草稿或在线地址。老工程格式不变。
+
+## 节奏修正（2.2）
+
+- `TimingReference` 从对齐的原曲和伴奏之差获取参考人声。曲库连同伴奏保存 `reference.wav` 和 `timing.json`，录音草稿只复制分析结果。进入混音时按变调量调整参考音高。已有工程可另选曲库参考、干声或同版原曲。
+- `TimingMatcher` 从起音差估计整体偏移，按音高、时长和起音位置做有序的一对一匹配，允许跳过音符。`Project.timing` 是可选字段，记录参考、匹配、强度、手调位置和显示状态。手调使用绝对秒数，重新匹配时保留。
+- `TimingMap` 固定音频两端，优先满足手调并限制局部伸缩比例。音高编辑器和离线渲染共享这条时间映射。`VocalTuner.render` 在音准处理后用 WSOLA 拉伸单声道人声，音准和节奏可独立关闭。试听、工程重开、导出和命令行共用同一套处理。
+- `TimingTests` 覆盖抢拍拖拍、伸缩、撤销、保存重开、导出和录音草稿转混音。运行 `--view pitch-editor-selftest` 检查拖动手势，`--view timing-editor` 查看带参考的编辑器示例。
 
 ## 编译与测试（多个代理同时工作，必须用自己的构建目录）
 
@@ -85,6 +102,7 @@ swift build --scratch-path .build-<你的代号> -c release --product vocalcli
 - `MixRenderer`：块大小 4096；补偿 `latencyFrames`；`normalize` 时做两遍：先测 makeup=0 的响度，算补偿增益，再渲染并测最终响度/真峰值。导出内容 `vocalWithEffects` = 伴奏静音，`backing` = 人声静音（都仍经过母带）。`tunedDryVocal` = 修音后干声原样（不经过效果，只做峰值保护到 -1 dBFS，不做响度标准化）。
   - 长度：带效果的导出（完整混音、人声带效果）结尾多渲染混响/延迟尾巴（按设置估算，最多 `MixRenderer.maxTailSeconds` = 3 秒，去掉 < -80 dBFS 的部分后余弦淡出到 0），原长度以内与不带尾巴时逐样本相同；干声和伴奏分轨与输入严格等长。测试用 `R3_TestHelpers.assertRenderLength` 检查。
   - 开头、结尾各 256 样本（`edgeFadeFrames`）淡入淡出，导出和试听共用同一个函数，录音首尾还有声音时不会“咔”一声。
+- VocalBalance 在独立双轨导入时按当前预设选取至多 24 个包含歌声的 400 ms 窗口，分别测量人声效果链和伴奏让位后的响度，用两者差值的中位数确定伴奏输入增益，目标为人声领先 2.5 LU。母带补偿不参与这一步。工程重开、切换预设时保留输入增益。混音页可主动重算并撤销。
 - 时间轴剪辑（`TimelineEdit.swift`）：非破坏。`Project.clips` 存保留的片段（原始录音里的秒，可以相邻 = 只拆分没删），nil = 整段（旧工程没有这个字段）。人声、伴奏、分析缓存、修音曲线、逐音修改都继续按原始录音的时间存，不随剪辑改动，所以永远对齐。`TimelineEdit.segments` 把片段换成样本段（相邻的合并），中间删掉东西的接缝以接缝为中心做 20 ms 等功率交叉淡化（多读接缝两侧原录音里的样本，成品长度 = 片段长度之和）；`flatten`/`apply` 拼出导出和测响度用的输入，`PlaybackRenderContext` 用同一套段落数据和同一个 `crossfadeGains` 实时播放，剪辑后试听与导出逐样本一致（`T_TimelinePlaybackTests`）。成品首尾淡入淡出仍由 `MixRenderer` 负责；修音干声不经过混音引擎，剪过时由调用方 `TimelineEdit.fadeEdges` 补上。
 - 按录音匹配音色（`ToneMatch.swift`）：测这条录音相对校准录音的长期平均谱，把补偿（每个 1/3 倍频程最多 ±6 dB；一般按差值的 80% 补，4 kHz 以上需要往下收（录音偏亮）时按 60%）折算进人声 EQ 的增益，结果夹在 EQ 的 ±18 dB。EQ 全平（例如“原声自然”）时不做补偿。套预设、开关音色匹配、“存为我的预设”三处都走 `ToneMatch.adjustedEQ`，保证开关状态和 EQ 一致。
 - 预设（`Presets.swift`）：至少 6 个内置预设，每个都写清楚 `summary`：

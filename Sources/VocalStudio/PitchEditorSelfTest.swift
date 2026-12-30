@@ -170,6 +170,36 @@ enum PitchEditorSelfTest {
         click(center(n4), clicks: 2)
         check(state.noteEdits[n4.id] == nil, "双击恢复自动", "\(String(describing: state.noteEdits[n4.id]))")
 
+        // 水平拖动不能改变音高。中心平移，边缘只移动对应边界。
+        let timingNote = notes[2]
+        state.selectedNoteIDs = [timingNote.id]
+        let origin = center(timingNote)
+        let time = state.noteTime(timingNote)
+        let xStep = CGFloat(geo().pixelsPerSecond * 0.08)
+        let targetPitch = state.targetMidi(of: timingNote)
+        drag(origin, CGPoint(x: origin.x + xStep, y: origin.y))
+        let shifted = state.noteTime(timingNote)
+        check(abs(shifted.start - time.start - 0.08) < 0.016 && abs(shifted.end - time.end - 0.08) < 0.016,
+              "水平拖动移动整音", "\(time) \(shifted)")
+        check(state.targetMidi(of: timingNote) == targetPitch, "移动时间保留音高")
+        state.undo()
+        pump(0.1)
+        check(state.noteTime(timingNote) == time, "撤销节奏拖动")
+        let right = CGPoint(x: kw + geo().x(time: time.end) - 3, y: origin.y)
+        drag(right, CGPoint(x: right.x + xStep, y: right.y))
+        let stretched = state.noteTime(timingNote)
+        check(abs(stretched.start - time.start) < 0.001 && abs(stretched.end - time.end - 0.08) < 0.016,
+              "拉右边缘延长音符", "\(time) \(stretched)")
+        state.undo()
+        pump(0.1)
+        let left = CGPoint(x: kw + geo().x(time: time.start) + 3, y: origin.y)
+        drag(left, CGPoint(x: left.x + xStep, y: left.y))
+        let shortened = state.noteTime(timingNote)
+        check(abs(shortened.end - time.end) < 0.001 && abs(shortened.start - time.start - 0.08) < 0.016,
+              "拉左边缘改变起音", "\(time) \(shortened)")
+        state.undo()
+        pump(0.1)
+
         // 10. 标尺：单击跳转、⇧ 拖出循环区
         let gr = geo()
         click(CGPoint(x: kw + gr.x(time: 3.0), y: rh / 2))

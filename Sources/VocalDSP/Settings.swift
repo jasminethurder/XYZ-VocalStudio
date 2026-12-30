@@ -324,7 +324,7 @@ public struct VocalChainSettings: Codable, Equatable, Sendable {
 
 /// 伴奏通道：音量 + 随人声演唱自动“让位”（只作用在伴奏的中间声道 Mid，侧声道不动）
 public struct BackingSettings: Codable, Equatable, Sendable {
-    public var inputTrimDb: Double      // 导入时自动设定（和人声用同一个值，保持原录音的人声/伴奏比例）；预设不覆盖
+    public var inputTrimDb: Double      // 独立双轨按演唱段响度匹配，同源分离时保留原比例，切换预设不覆盖
     public var volumeDb: Double         // 伴奏推子 -60...+12
     public var duckingEnabled: Bool
     public var duckLowMidDb: Double     // 唱字时 155–460 Hz 最多让出多少 dB（0...6）

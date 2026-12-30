@@ -275,7 +275,7 @@ public extension Project {
         return min(max(-20 - activeRMSDb, -24), 24)
     }
 
-    /// 用分析结果设置调性和输入电平（人声和伴奏用同一个值，保持原录音的人声/伴奏比例）
+    /// 先按人声设置调性和共同输入电平。独立双轨会在应用预设后再用 balanceImportedTracks 校准伴奏。
     mutating func applyAutoSettings(from analysis: VocalAnalysis) {
         pitch.key = analysis.detectedKey
         let trim = Project.autoInputTrimDb(activeRMSDb: analysis.activeRMSDb)

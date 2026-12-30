@@ -13,6 +13,28 @@ import VocalPitch
 extension DebugViews {
     static var e: [String: DebugViewEntry] {
         [
+            "timing-editor": DebugViewEntry(prepare: { state in
+                prepareE(state)
+                guard let a = state.analysis else { return }
+                if state.projectURL == nil {
+                    var shifted = a
+                    let frames = Int((0.09 / a.track.frameDuration).rounded())
+                    for i in shifted.notes.indices {
+                        shifted.notes[i].startFrame += frames
+                        shifted.notes[i].endFrame += frames
+                    }
+                    shifted.track.frequencies.insert(contentsOf: [Float](repeating: 0, count: frames), at: 0)
+                    let guide = TimingGuide(name: "节奏对比示例", analysis: shifted)
+                    var setting = TimingSettings()
+                    setting.align(a, to: guide)
+                    state.updateTiming { $0 = setting }
+                }
+                state.visibleDuration = 5
+                if let note = a.notes.dropFirst(2).first {
+                    state.visibleStart = max(0, a.track.time(ofFrame: note.startFrame) - 1.5)
+                    state.selectedNoteIDs = [note.id]
+                }
+            }, make: { AnyView(ContentView(state: $0)) }),
             "pitch-editor": DebugViewEntry(prepare: { prepareE($0) }, make: { AnyView(PitchEditorView(state: $0)) }),
             "pitch-inspector": DebugViewEntry(prepare: { prepareE($0) }, make: { state in
                 AnyView(PitchInspectorView(state: state).background(Color(nsColor: .windowBackgroundColor)))

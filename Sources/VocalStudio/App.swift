@@ -34,7 +34,7 @@ final class VocalStudioAppDelegate: NSObject, NSApplicationDelegate {
         keyMonitor = GlobalKeyShortcuts.install(state: state)
         let state = state
         // 正在分离/导出时不自动退出去装更新；装完重新打开时接着打开当前的工程
-        Updater.shared.quitBlocker = { Updater.busyReason(state.busy) }
+        Updater.shared.quitBlocker = { state.singing?.active == true ? "正在录音，请先停止并保存。" : Updater.busyReason(state.busy) }
         Updater.shared.documentToReopen = { state.hasProject ? state.projectURL : nil }
         Updater.shared.start()
     }
@@ -52,6 +52,7 @@ final class VocalStudioAppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }
+        guard state.singing == nil else { state.showNotice("请先退出录音室再打开其他文件。"); return }
         // 正在分离/导出时从 Finder 打开别的文件：不要悄悄取消当前任务
         if let busy = state.busy {
             state.showNotice("现在正在处理（\(busy.title.trimmingCharacters(in: CharacterSet(charactersIn: "…")))），"
@@ -72,6 +73,8 @@ struct VocalStudioCommands: Commands {
         }
         CommandGroup(replacing: .newItem) {
             Group {
+                Button("开始唱歌…") { state.openSingingRoom() }
+                    .disabled(state.hasProject)
                 Button("打开录音或工程…") { state.showOpenPanel() }
                     .keyboardShortcut("o")
                 Divider()
@@ -81,7 +84,7 @@ struct VocalStudioCommands: Commands {
                 Button("分别导入人声和伴奏…") { state.showSeparateTracksPanel() }
                 Button("打开工程…") { state.showOpenProjectPanel() }
             }
-            .disabled(state.busy != nil)
+            .disabled(state.busy != nil || state.singing != nil)
         }
         CommandGroup(replacing: .saveItem) {
             Button("保存") { state.saveProject() }

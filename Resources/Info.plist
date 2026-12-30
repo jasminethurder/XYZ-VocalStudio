@@ -48,9 +48,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>2.2.0</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>6</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.music</string>
 	<key>LSMinimumSystemVersion</key>
@@ -59,6 +59,8 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>XYZ VocalStudio — 人声修音与混音 · © 2026 jasminethurder</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>录制你的歌声并在本机与伴奏混音，麦克风录音不会上传。</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

@@ -17,6 +17,21 @@ struct WelcomeView: View {
                         .frame(width: 952)
                     HStack(alignment: .top, spacing: 22) {
                         VStack(spacing: 14) {
+                            Button { state.openSingingRoom() } label: {
+                                HStack(spacing: 16) {
+                                    Image(systemName: "music.mic").font(.system(size: 28, weight: .medium))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("开始唱歌").font(.system(size: 18, weight: .bold))
+                                        Text("找伴奏、跟着歌词录音，唱完直接修音混音").font(.system(size: 12))
+                                    }
+                                    Spacer()
+                                    Image(systemName: "arrow.right").font(.system(size: 17, weight: .medium))
+                                }
+                                .padding(.horizontal, 24).frame(height: 80)
+                                .foregroundStyle(.white)
+                                .background(VocalStyle.accentGradient, in: RoundedRectangle(cornerRadius: 14))
+                            }
+                            .buttonStyle(.plain)
                             WelcomeDropZone(targeted: dropTargeted) { state.showOpenPanel() }
                             actionGrid
                             if state.separationChecked && !state.separationAvailable {
@@ -123,7 +138,7 @@ struct WelcomeView: View {
 /// 三步说明：拖入录音 → 修音 / 调音色 / 加混响 → 导出
 struct WelcomeSteps: View {
     static let steps: [(icon: String, title: String, detail: String)] = [
-        ("tray.and.arrow.down", "拖入录音", "带伴奏的录音会自动把人声和伴奏分开"),
+        ("music.mic", "唱歌或拖入录音", "跟着伴奏录歌，也能直接打开已有的录音"),
         ("wand.and.stars", "修音 · 调音色 · 加混响", "选个预设就有效果，想细调再动参数"),
         ("square.and.arrow.up", "导出", "存成 WAV 或 M4A，响度自动调好"),
     ]
@@ -209,7 +224,7 @@ struct WelcomeDropZone: View {
                     .padding(.top, 2)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 216)
+            .frame(height: 154)
             .background(RoundedRectangle(cornerRadius: 16)
                 .fill(targeted ? Color.vocalAccent.opacity(0.12) : Color.primary.opacity(hover ? 0.045 : 0.025)))
             .overlay(RoundedRectangle(cornerRadius: 16)
@@ -275,7 +290,7 @@ struct RecentProjectsPanel: View {
         let items = state.recentProjects
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("最近的工程")
+                Text("我的作品 · 最近工程")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button {
@@ -325,7 +340,7 @@ struct RecentProjectsPanel: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(14)
-        .frame(height: 366, alignment: .top)
+        .frame(height: 398, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(VocalStyle.cardFill))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VocalStyle.cardStroke))
         .shadow(color: .black.opacity(0.04), radius: 2, y: 1)

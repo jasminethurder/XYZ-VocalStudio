@@ -16,6 +16,7 @@ public struct Project: Codable, Equatable, Sendable {
     public var sampleRate: Double
     public var pitch: PitchCorrectionSettings
     public var noteEdits: [Int: NoteEdit]
+    public var timing: TimingSettings?
     public var mix: MixSettings
     public var presetID: String?
     /// 按录音匹配音色（导入时测量；nil = 旧工程或未测量）。启用时，应用预设会自动按补偿曲线修正 EQ。
